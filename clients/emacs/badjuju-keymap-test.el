@@ -214,5 +214,72 @@ defvar) is the only reason the bindings survive `define-derived-mode'."
         (badjuju-keymap--fold-toggle))
       (should (string-match-p "no fold support" msg)))))
 
+;;; Fold preservation across buffer reloads
+;;
+;; `auto-revert-mode' on status/squash buffers re-fires the major-mode
+;; hook on every server-driven file rewrite. Without gating, the
+;; setup-folding hook re-runs its imperative collapse (`outline-hide-body'
+;; then re-open WORKING COPY CHANGES / PARENT CHANGES) on every reload
+;; and clobbers folds the user opened. The buffer-local
+;; `badjuju--folds-initialized' flag must short-circuit the collapse on
+;; every subsequent run, AND survive `kill-all-local-variables' (which
+;; `revert-buffer' triggers via the mode reset) — hence permanent-local.
+
+(ert-deftest badjuju-keymap-test/setup-folding-sets-initialized-flag ()
+  "First setup-folding call must mark the buffer as folds-initialized."
+  (with-temp-buffer
+    (badjuju-status-mode)
+    (should (bound-and-true-p badjuju--folds-initialized))))
+
+(ert-deftest badjuju-keymap-test/setup-folding-skips-collapse-on-second-call ()
+  "After the flag is set, setup-folding must NOT schedule another collapse.
+Re-running the mode hook (which `revert-buffer' does) should be a no-op
+for fold state."
+  (let ((idle-timer-calls 0))
+    (cl-letf (((symbol-function 'run-with-idle-timer)
+               (lambda (&rest _) (cl-incf idle-timer-calls))))
+      (with-temp-buffer
+        (badjuju-status-mode)
+        (should (= 1 idle-timer-calls))
+        ;; Simulate the mode hook re-firing on revert.
+        (badjuju-keymap--setup-folding)
+        (should (= 1 idle-timer-calls))))))
+
+(ert-deftest badjuju-keymap-test/folds-initialized-is-permanent-local ()
+  "Flag must survive `kill-all-local-variables' (which mode reset / revert
+both call) — otherwise `revert-buffer' re-runs the imperative collapse."
+  (should (get 'badjuju--folds-initialized 'permanent-local)))
+
+(ert-deftest badjuju-keymap-test/setup-folding-skips-after-revert-simulation ()
+  "End-to-end: open a status buffer (collapses), then simulate revert by
+calling `kill-all-local-variables' followed by the mode hook again. The
+permanent-local flag should still be t, so no second collapse fires."
+  (let ((idle-timer-calls 0))
+    (cl-letf (((symbol-function 'run-with-idle-timer)
+               (lambda (&rest _) (cl-incf idle-timer-calls))))
+      (with-temp-buffer
+        (badjuju-status-mode)
+        (should (= 1 idle-timer-calls))
+        ;; revert-buffer ultimately calls kill-all-local-variables via
+        ;; the mode reset. permanent-local vars survive that.
+        (kill-all-local-variables)
+        (should (bound-and-true-p badjuju--folds-initialized))
+        (badjuju-keymap--setup-folding)
+        (should (= 1 idle-timer-calls))))))
+
+(ert-deftest badjuju-keymap-test/setup-folding-also-gates-squash-buffers ()
+  "Squash mode shares the setup-folding hook; the gating must cover it too.
+A future shortcut that lumps status and squash together fails *both*
+entries instead of staying invisible (per CLAUDE.md 'Touching shared
+client code')."
+  (let ((idle-timer-calls 0))
+    (cl-letf (((symbol-function 'run-with-idle-timer)
+               (lambda (&rest _) (cl-incf idle-timer-calls))))
+      (with-temp-buffer
+        (badjuju-squash-mode)
+        (should (= 1 idle-timer-calls))
+        (badjuju-keymap--setup-folding)
+        (should (= 1 idle-timer-calls))))))
+
 (provide 'badjuju-keymap-test)
 ;;; badjuju-keymap-test.el ends here
