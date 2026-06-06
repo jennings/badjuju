@@ -48,9 +48,35 @@ describe('ftplugin/jujutsu.lua', function()
     assert.is_true(vim.bo.modifiable)
   end)
 
-  it('enables autoread on jujutsu buffers', function()
-    make_buffer('.jj/badjuju/status.jujutsu')
-    assert.is_true(vim.bo.autoread)
+  it('enables autoread on user-editable buffers (describe, log)', function()
+    -- autoread is appropriate for buffers the user edits — they may want
+    -- to see external changes after a manual jj invocation. For
+    -- server-driven read-only buffers (status, diff, squash) autoread is
+    -- harmful: a stray FocusGained / BufEnter can trigger :edit! which
+    -- destroys folds under foldmethod=expr (see reload_in_place).
+    make_buffer('.jj/badjuju/describe.jujutsu')
+    assert.is_true(vim.bo.autoread, 'describe.jujutsu should have autoread')
+    make_buffer('.jj/badjuju/log.jujutsu')
+    assert.is_true(vim.bo.autoread, 'log.jujutsu should have autoread')
+  end)
+
+  it('does NOT enable autoread on server-driven read-only buffers', function()
+    -- Iterate over the read-only buffer kinds so a future addition that
+    -- forgets to opt out fails this single test.
+    for _, relative in ipairs({
+      '.jj/badjuju/status.jujutsu',
+      '.jj/badjuju/diff.jujutsu',
+      '.jj/badjuju/squash/abc.jujutsu',
+    }) do
+      -- Reset autoread to a known false state so leak from a previous
+      -- iteration / Neovim global default doesn't mask a regression.
+      vim.bo.autoread = false
+      make_buffer(relative)
+      assert.is_false(
+        vim.bo.autoread,
+        relative .. ' must NOT have autoread (would let FocusGained trigger :edit!)'
+      )
+    end
   end)
 
   it('sets LSP foldexpr on status.jujutsu', function()

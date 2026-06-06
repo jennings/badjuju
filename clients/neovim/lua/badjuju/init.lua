@@ -122,6 +122,144 @@ function M.get_client()
   return clients[1]
 end
 
+--- Refresh a buffer's content from disk WITHOUT going through :edit!.
+---
+--- `:checktime`-driven reloads call :edit! internally, which under
+--- `foldmethod=expr` destroys every per-fold open/closed state (per
+--- `:help fold-options`: setting foldmethod removes existing folds) AND
+--- re-fires the ftplugin (re-applying foldmethod, destroying folds a
+--- second time). We replace those reloads with this in-place
+--- `nvim_buf_set_lines` update, which does not re-fire BufReadPost,
+--- does not re-run the ftplugin, and does not re-apply foldmethod.
+---
+--- Uses a common-prefix/common-suffix diff so unchanged regions are
+--- never touched — folds in those regions survive verbatim. Folds that
+--- span the changed middle are still destroyed (unavoidable), but in
+--- practice status.jujutsu updates concentrate in the working-copy /
+--- parent sections at the top, leaving the trailing log section
+--- structurally stable.
+---@param bufnr integer
+function M.reload_in_place(bufnr)
+  if not vim.api.nvim_buf_is_loaded(bufnr) then return end
+  local fname = vim.api.nvim_buf_get_name(bufnr)
+  if fname == '' then return end
+  local ok, new_lines = pcall(vim.fn.readfile, fname)
+  if not ok or type(new_lines) ~= 'table' then return end
+  local old_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+
+  -- Common prefix.
+  local prefix = 0
+  while prefix < #old_lines and prefix < #new_lines
+      and old_lines[prefix + 1] == new_lines[prefix + 1] do
+    prefix = prefix + 1
+  end
+  -- Common suffix, restricted to lines outside the matched prefix on
+  -- each side so the two ranges never overlap.
+  local suffix = 0
+  while suffix < (#old_lines - prefix) and suffix < (#new_lines - prefix)
+      and old_lines[#old_lines - suffix] == new_lines[#new_lines - suffix] do
+    suffix = suffix + 1
+  end
+
+  -- Nothing differs — buffer already matches file. Still clear the
+  -- modified flag in case a previous edit cycle left it dirty.
+  if prefix + suffix == #old_lines and prefix + suffix == #new_lines then
+    vim.bo[bufnr].modified = false
+    return
+  end
+
+  local replacement = {}
+  for i = prefix + 1, #new_lines - suffix do
+    replacement[#replacement + 1] = new_lines[i]
+  end
+
+  local was_modifiable = vim.bo[bufnr].modifiable
+  local was_readonly = vim.bo[bufnr].readonly
+  vim.bo[bufnr].modifiable = true
+  vim.api.nvim_buf_set_lines(bufnr, prefix, #old_lines - suffix, false, replacement)
+  vim.bo[bufnr].modifiable = was_modifiable
+  vim.bo[bufnr].readonly = was_readonly
+  vim.bo[bufnr].modified = false
+end
+
+--- Buffer-name patterns the server rewrites on describe-save / other
+--- async-completion paths. Hard-coded (not glob-expanded) so a new
+--- server-driven buffer must opt in here explicitly, preventing
+--- accidental drift between the server's write set and the client's
+--- reload set (per CLAUDE.md "Touching shared client code").
+local BADJUJU_REFRESH_PATTERNS = {
+  '/%.jj/badjuju/status%.jujutsu$',
+  '/%.jj/badjuju/log%.jujutsu$',
+}
+
+local function is_badjuju_refresh_buffer(name)
+  for _, pattern in ipairs(BADJUJU_REFRESH_PATTERNS) do
+    if name:match(pattern) then return true end
+  end
+  return false
+end
+
+--- Reload every loaded badjuju status.jujutsu / log.jujutsu buffer in
+--- place from disk, unconditionally. Mostly useful in tests; the
+--- production caller is `reload_after_external_change`, which waits
+--- for the on-disk mtime to actually change before reloading.
+function M.reload_open_badjuju_buffers()
+  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(bufnr)
+        and is_badjuju_refresh_buffer(vim.api.nvim_buf_get_name(bufnr)) then
+      M.reload_in_place(bufnr)
+    end
+  end
+end
+
+--- Snapshot mtimes of every open status/log buffer, then poll for
+--- mtime changes and reload each buffer in place once its file changes.
+---
+--- The describe-save flow can't tell the client when the server is done
+--- because `textDocument/didSave` is a notification (no response). The
+--- server's work (jj describe + jj log + regenerate log) is 200–500 ms
+--- of subprocess invocations, so a fixed defer is unreliable. Polling
+--- the mtime that the server bumps when it rewrites the file is the
+--- only signal we have.
+---@param opts { interval_ms?: integer, attempts?: integer }?
+function M.reload_after_external_change(opts)
+  opts = opts or {}
+  local interval_ms = opts.interval_ms or 100
+  local attempts = opts.attempts or 30  -- 30 * 100ms = ~3s
+
+  local pending = {}
+  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(bufnr) then
+      local name = vim.api.nvim_buf_get_name(bufnr)
+      if is_badjuju_refresh_buffer(name) then
+        pending[bufnr] = vim.fn.getftime(name)
+      end
+    end
+  end
+  if next(pending) == nil then return end
+
+  local remaining = attempts
+  local function tick()
+    remaining = remaining - 1
+    for bufnr, snapshot_mtime in pairs(pending) do
+      if vim.api.nvim_buf_is_loaded(bufnr) then
+        local name = vim.api.nvim_buf_get_name(bufnr)
+        local current_mtime = vim.fn.getftime(name)
+        if current_mtime > 0 and current_mtime ~= snapshot_mtime then
+          M.reload_in_place(bufnr)
+          pending[bufnr] = nil
+        end
+      else
+        pending[bufnr] = nil
+      end
+    end
+    if next(pending) ~= nil and remaining > 0 then
+      vim.defer_fn(tick, interval_ms)
+    end
+  end
+  vim.defer_fn(tick, interval_ms)
+end
+
 --- Locate the .jj workspace root from the current buffer's path or cwd.
 --- Returns nil when neither is inside a jj workspace.
 ---@return string?
@@ -237,17 +375,20 @@ function M.execute(command, arguments, opts)
       -- badjuju.abandon, … all return the status URI when invoked from
       -- status.jujutsu). show_document on an already-focused buffer re-fires
       -- BufReadPost and re-runs ftplugin/jujutsu.lua, which closes every
-      -- user-opened fold. So skip show_document — but still call checktime
-      -- so the buffer reloads when the server actually rewrote the file.
+      -- user-opened fold. So skip show_document — and reload via
+      -- reload_in_place rather than :checktime (which would trigger :edit!
+      -- and destroy fold state under foldmethod=expr).
       --
-      -- checktime is mtime-gated, so it is a no-op for refocus-only commands
-      -- like badjuju.squash.commit (source selection) and badjuju.cancel
-      -- that deliberately leave the file untouched.
+      -- reload_in_place is content-driven, not mtime-gated, so it does
+      -- redundant work for refocus-only commands like badjuju.squash.commit
+      -- (source selection) and badjuju.cancel — but the work is trivial
+      -- (read file + nvim_buf_set_lines) and the redundancy is invisible
+      -- to the user. Folds and cursor are preserved either way.
       local opens_window = opts and (opts.split == 'h' or opts.split == 'v')
       local current_uri = vim.uri_from_fname(vim.api.nvim_buf_get_name(0))
       if not opens_window and result == current_uri then
         if not result:match('/describe%.jujutsu$') then
-          pcall(vim.cmd, 'checktime')
+          M.reload_in_place(vim.api.nvim_get_current_buf())
         end
         if opts and opts.after then
           opts.after(result)
@@ -275,13 +416,18 @@ function M.execute(command, arguments, opts)
         client.offset_encoding,
         { focus = true }
       )
-      -- The server just wrote this file; force the focused buffer to reload
+      -- The server just wrote this file; reload the focused buffer in place
       -- so a previously-open status.jujutsu/log.jujutsu reflects the new
-      -- content instead of showing stale text. Skip describe.jujutsu so an
-      -- in-progress commit message isn't discarded.
+      -- content. We deliberately avoid :checktime / :edit! here because
+      -- those destroy folds under foldmethod=expr (see reload_in_place
+      -- docstring). Skip describe.jujutsu so an in-progress commit message
+      -- isn't discarded.
       local fname = vim.uri_to_fname(result)
       if not fname:match('/describe%.jujutsu$') then
-        pcall(vim.cmd, 'checktime')
+        local bufnr = vim.fn.bufnr(fname)
+        if bufnr ~= -1 then
+          M.reload_in_place(bufnr)
+        end
       end
       if opts and opts.after then
         opts.after(result)

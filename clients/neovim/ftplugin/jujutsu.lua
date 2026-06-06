@@ -14,41 +14,65 @@ then
   vim.bo.readonly = true
 end
 
--- Reflect on-disk changes (the server rewrites these files behind our back).
-vim.bo.autoread = true
+-- Reflect on-disk changes for user-editable buffers (describe.jujutsu's
+-- commit message editor, log.jujutsu's REVSET header). Read-only
+-- server-driven buffers (status, diff, squash) are reloaded explicitly
+-- via badjuju.reload_in_place — autoread is forced OFF for them because
+-- Neovim's default is on, and an autoread-driven `:edit!` (e.g. from
+-- FocusGained) would destroy folds under foldmethod=expr.
+if
+  name:match('/%.jj/badjuju/describe%.jujutsu$')
+  or name:match('/%.jj/badjuju/log%.jujutsu$')
+then
+  vim.bo.autoread = true
+elseif
+  name:match('/%.jj/badjuju/status%.jujutsu$')
+  or name:match('/%.jj/badjuju/diff%.jujutsu$')
+  or name:match('/%.jj/badjuju/diff%-[a-z]+%-[^/]+%.jujutsu$')
+  or name:match('/%.jj/badjuju/squash/[^/]+%.jujutsu$')
+then
+  vim.bo.autoread = false
+end
 
 -- After saving describe.jujutsu the server applies the description and
--- rewrites status.jujutsu / log.jujutsu on disk. Trigger :checktime so any
--- already-open status/log buffers reload (combined with autoread above)
--- instead of showing the stale pre-save description.
+-- rewrites status.jujutsu / log.jujutsu on disk. The server's work is
+-- async and `textDocument/didSave` has no response, so we don't know
+-- when it finishes — `reload_after_external_change` snapshots mtimes
+-- and polls until each file actually changes, then reloads in place
+-- (NOT via :checktime, which would trigger :edit! and destroy folds).
 if name:match('/%.jj/badjuju/describe%.jujutsu$') then
   vim.api.nvim_create_autocmd('BufWritePost', {
     buffer = 0,
     callback = function()
-      vim.defer_fn(function()
-        pcall(vim.cmd, 'checktime')
-      end, 250)
+      pcall(require('badjuju').reload_after_external_change)
     end,
   })
 end
 
 -- Enable LSP-driven folding for status buffers and start fully folded.
 --
--- The ftplugin re-fires on every reload (e.g. `:checktime` after the server
--- rewrites status.jujutsu). foldmethod/foldexpr/foldtext are safe to re-set
--- — they configure fold *computation* and don't touch fold *state*. The
+-- The ftplugin re-fires on every reload that goes through :edit! (e.g.
+-- an unrelated `:e %` from the user). Per `:help fold-options`, setting
+-- `foldmethod` removes existing folds even when set to the same value
+-- — so guard the assignments with an explicit inequality check. The
 -- imperative collapse (`foldlevel = 0` + deferred `zM` + reopen top
--- sections) is gated behind `b:badjuju_folds_initialized` so it only runs
--- on the buffer's first setup; later reloads preserve whatever folds the
--- user has opened.
+-- sections) is gated behind `b:badjuju_folds_initialized` so it only
+-- runs on the buffer's first setup; later reloads preserve whatever
+-- folds the user has opened.
 if name:match('/%.jj/badjuju/status%.jujutsu$') then
-  vim.wo.foldmethod = 'expr'
-  vim.wo.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+  if vim.wo.foldmethod ~= 'expr' then
+    vim.wo.foldmethod = 'expr'
+  end
+  if vim.wo.foldexpr ~= 'v:lua.vim.lsp.foldexpr()' then
+    vim.wo.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+  end
   -- Show only the first line of each fold with no line-count prefix.
   _G._badjuju_foldtext = function()
     return vim.api.nvim_buf_get_lines(0, vim.v.foldstart - 1, vim.v.foldstart, false)[1]
   end
-  vim.wo.foldtext = 'v:lua._badjuju_foldtext()'
+  if vim.wo.foldtext ~= 'v:lua._badjuju_foldtext()' then
+    vim.wo.foldtext = 'v:lua._badjuju_foldtext()'
+  end
   if not vim.b.badjuju_folds_initialized then
     vim.b.badjuju_folds_initialized = true
     vim.wo.foldlevel = 0
@@ -74,16 +98,23 @@ if name:match('/%.jj/badjuju/status%.jujutsu$') then
 end
 
 -- Enable LSP-driven folding for squash buffers; start fully folded.
--- Same gating rationale as status.jujutsu above.
+-- Same gating rationale as status.jujutsu above — conditional sets so a
+-- ftplugin re-fire doesn't destroy folds by re-applying foldmethod.
 if name:match('/%.jj/badjuju/squash/[^/]+%.jujutsu$') then
-  vim.wo.foldmethod = 'expr'
-  vim.wo.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+  if vim.wo.foldmethod ~= 'expr' then
+    vim.wo.foldmethod = 'expr'
+  end
+  if vim.wo.foldexpr ~= 'v:lua.vim.lsp.foldexpr()' then
+    vim.wo.foldexpr = 'v:lua.vim.lsp.foldexpr()'
+  end
   if _G._badjuju_foldtext == nil then
     _G._badjuju_foldtext = function()
       return vim.api.nvim_buf_get_lines(0, vim.v.foldstart - 1, vim.v.foldstart, false)[1]
     end
   end
-  vim.wo.foldtext = 'v:lua._badjuju_foldtext()'
+  if vim.wo.foldtext ~= 'v:lua._badjuju_foldtext()' then
+    vim.wo.foldtext = 'v:lua._badjuju_foldtext()'
+  end
   if not vim.b.badjuju_folds_initialized then
     vim.b.badjuju_folds_initialized = true
     vim.wo.foldlevel = 0
