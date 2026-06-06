@@ -65,4 +65,37 @@ describe('ftplugin/jujutsu.lua', function()
     assert.are.equal('function', type(_G._badjuju_foldtext))
   end)
 
+  -- Fold preservation across reloads. The ftplugin runs on every FileType
+  -- jujutsu event, including buffer reloads triggered by `:checktime` /
+  -- autoread after the server rewrites the file. Without gating, the
+  -- ftplugin's imperative collapse (`foldlevel=0` then deferred `zM` + open
+  -- top sections) would clobber whatever folds the user had opened. The
+  -- buffer-local `badjuju_folds_initialized` flag must short-circuit the
+  -- collapse on every subsequent run.
+
+  -- Iterate over both buffer kinds that drive folds. A future shortcut that
+  -- lumps them together fails *every* entry instead of staying invisible
+  -- until a user reports it (per CLAUDE.md "Touching shared client code").
+  local FOLD_BUFFER_KINDS = {
+    '.jj/badjuju/status.jujutsu',
+    '.jj/badjuju/squash/abc123.jujutsu',
+  }
+
+  for _, relative in ipairs(FOLD_BUFFER_KINDS) do
+    it('sets badjuju_folds_initialized on first ftplugin run for ' .. relative, function()
+      make_buffer(relative)
+      assert.is_true(vim.b.badjuju_folds_initialized)
+    end)
+
+    it('does NOT reset foldlevel on subsequent ftplugin runs for ' .. relative, function()
+      make_buffer(relative)
+      -- Simulate user opening folds after first load: raise foldlevel high.
+      vim.wo.foldlevel = 99
+      -- Simulate the FileType autocmd re-firing on buffer reload by
+      -- re-sourcing the ftplugin against the same buffer.
+      vim.cmd('runtime ftplugin/jujutsu.lua')
+      assert.are.equal(99, vim.wo.foldlevel)
+    end)
+  end
+
 end)

@@ -99,7 +99,11 @@ heads and pushes updated content to every open client.
 
 ## Folding
 
-Some clients (notably Emacs) open the status buffer fully folded by
-default, with the `WORKING COPY CHANGES` and `PARENT CHANGES`
-sections expanded. Use the editor's fold key (`TAB` in Emacs) to
-toggle individual sections.
+Some clients (notably Neovim and Emacs) open the status buffer fully
+folded by default, with the `WORKING COPY CHANGES` and `PARENT
+CHANGES` sections expanded. Use the editor's fold key (`TAB` in
+Emacs, `za` in Neovim) to toggle individual sections.
+
+Folds you open are preserved across auto-refresh: when the server
+rewrites `status.jujutsu` after a `jj` operation, the buffer reloads
+in place without re-collapsing.

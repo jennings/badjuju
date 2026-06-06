@@ -204,4 +204,6 @@ eglot-managed buffers).
 
 Status and squash buffers open fully folded. The `WORKING COPY
 CHANGES` and `PARENT CHANGES` sections are automatically expanded on
-first open; `TAB` toggles individual sections.
+first open; `TAB` toggles individual sections. Folds you open are
+preserved across auto-revert reloads — the auto-collapse only runs
+once per buffer.

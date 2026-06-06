@@ -291,6 +291,16 @@ back to `outline-cycle' if available."
 
 ;;; Folding setup for status and squash buffers (#49)
 
+(defvar-local badjuju--folds-initialized nil
+  "Non-nil once `badjuju-keymap--setup-folding' has performed its initial
+auto-collapse on this buffer.  Re-running the setup hook (e.g. on
+`revert-buffer', which `auto-revert-mode' triggers after the server
+rewrites the file) must be a no-op for fold state — otherwise folds the
+user opened would be re-collapsed on every refresh.  Marked
+permanent-local so it survives `kill-all-local-variables', which the
+mode reset inside `revert-buffer' calls.")
+(put 'badjuju--folds-initialized 'permanent-local t)
+
 (defun badjuju-keymap--setup-folding ()
   "Configure LSP-driven folding for the current buffer.
 Called from mode hooks on status and squash buffers."
@@ -301,23 +311,27 @@ Called from mode hooks on status and squash buffers."
               "^\\(WORKING COPY CHANGES\\|PARENT CHANGES\\|STACK\\|SELECTED\\|REMAINING\\|@@\\)")
   (outline-minor-mode 1)
   ;; Auto-fold everything on first open, then expand the main sections.
-  (run-with-idle-timer
-   0.1 nil
-   (lambda (buf)
-     (when (buffer-live-p buf)
-       (with-current-buffer buf
-         (condition-case nil
-             (progn
-               (outline-hide-body)
-               ;; Expand WORKING COPY CHANGES and PARENT CHANGES.
-               (save-excursion
-                 (goto-char (point-min))
-                 (while (re-search-forward
-                         "^\\(WORKING COPY CHANGES\\|PARENT CHANGES\\)" nil t)
-                   (outline-show-children)
-                   (outline-show-entry))))
-           (error nil)))))
-   (current-buffer)))
+  ;; Only on first setup of this buffer — subsequent reloads preserve
+  ;; whatever folds the user has opened.
+  (unless badjuju--folds-initialized
+    (setq badjuju--folds-initialized t)
+    (run-with-idle-timer
+     0.1 nil
+     (lambda (buf)
+       (when (buffer-live-p buf)
+         (with-current-buffer buf
+           (condition-case nil
+               (progn
+                 (outline-hide-body)
+                 ;; Expand WORKING COPY CHANGES and PARENT CHANGES.
+                 (save-excursion
+                   (goto-char (point-min))
+                   (while (re-search-forward
+                           "^\\(WORKING COPY CHANGES\\|PARENT CHANGES\\)" nil t)
+                     (outline-show-children)
+                     (outline-show-entry))))
+             (error nil)))))
+     (current-buffer))))
 
 ;;; Hook setup
 
