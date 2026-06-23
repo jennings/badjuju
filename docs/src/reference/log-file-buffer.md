@@ -52,10 +52,10 @@ JJ: <shortcut label>:  <shortcut revset>
 OUTPUT:
 
 <jj log -p output for REVSET, restricted to FILE>
-
-COMMAND REFERENCE:
-<one line per available action>
 ```
+
+Press `?` in the buffer to see the active key bindings — they're
+specific to each client, not embedded in the buffer.
 
 ### `FILE:` header
 

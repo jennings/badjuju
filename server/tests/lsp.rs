@@ -283,7 +283,6 @@ fn lsp_execute_status_returns_uri_with_status_header() {
     let content = read_file(&uri);
     assert!(content.contains("@  :"));
     assert!(content.contains("STACK:"));
-    assert!(content.contains("COMMAND REFERENCE:"));
 }
 
 #[test]
@@ -2783,11 +2782,7 @@ fn lsp_squash_toggle_hunk_moves_remaining_to_selected() {
         .find("REMAINING CHANGES:")
         .expect("REMAINING CHANGES: missing after toggle");
     let selected_section = &new_content[selected_start..remaining_start];
-    let remaining_section = {
-        let after = &new_content[remaining_start..];
-        let cmd = after.find("COMMAND REFERENCE:").unwrap_or(after.len());
-        &after[..cmd]
-    };
+    let remaining_section = &new_content[remaining_start..];
 
     assert!(
         selected_section.contains("@@"),
@@ -2942,11 +2937,7 @@ fn lsp_squash_select_all_empties_remaining() {
         .find("REMAINING CHANGES:")
         .expect("REMAINING CHANGES: missing");
     let selected_section = &new_content[sel_start..rem_start];
-    let remaining_after = &new_content[rem_start + "REMAINING CHANGES:".len()..];
-    let remaining_body = remaining_after
-        .find("COMMAND REFERENCE:")
-        .map(|i| &remaining_after[..i])
-        .unwrap_or(remaining_after);
+    let remaining_body = &new_content[rem_start + "REMAINING CHANGES:".len()..];
 
     assert!(
         selected_section.contains("@@"),
@@ -3147,10 +3138,6 @@ fn lsp_squash_edit_hunk_opens_buffer_with_metadata() {
         "missing file metadata:\n{content}"
     );
     assert!(content.contains("@@"), "missing @@ header:\n{content}");
-    assert!(
-        content.contains("COMMAND REFERENCE:"),
-        "missing reference block:\n{content}"
-    );
 }
 
 /// Saving a hunk-edit buffer whose body has been cleared must abort cleanly:

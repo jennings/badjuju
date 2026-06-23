@@ -553,178 +553,150 @@ pub fn entries_for_window(profile: &KeymapProfile, window: &str) -> Vec<&'static
         .collect()
 }
 
-/// Render the COMMAND REFERENCE block for the given profile and window type.
-pub fn render_command_reference(profile: &KeymapProfile, window: &str) -> String {
-    let entries = entries_for_window(profile, window);
-    let mut lines = vec!["COMMAND REFERENCE:".to_string()];
-
-    if *profile == KeymapProfile::None {
-        lines.push(
-            "No default bindings active. Configure your own hotkeys via editor keybinding settings."
-                .to_string(),
-        );
-        return lines.join("\n");
-    }
-
-    if window == "log" {
-        lines.push("Edit REVSET above and save to re-run the query.".to_string());
-        lines.push("Place the cursor on a shortcut line and press Enter to apply it.".to_string());
-    }
-
-    let max_key = entries.iter().map(|e| e.key.len()).max().unwrap_or(0);
-    for e in entries {
-        let pad = " ".repeat(max_key - e.key.len() + 3);
-        lines.push(format!("{}{}{}", e.key, pad, e.description));
-    }
-
-    lines.join("\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn keys_for(profile: &KeymapProfile, window: &str) -> Vec<&'static str> {
+        entries_for_window(profile, window)
+            .into_iter()
+            .map(|e| e.key)
+            .collect()
+    }
+
+    /// True when any bound key equals `prefix` exactly OR starts with
+    /// `prefix` followed by a space (a chord that begins with `prefix`).
+    fn has_key_prefix(keys: &[&str], prefix: &str) -> bool {
+        keys.iter().any(|k| {
+            *k == prefix
+                || k.strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with(' '))
+        })
+    }
+
     #[test]
-    fn render_status_contains_all_expected_keys() {
-        let text = render_command_reference(&KeymapProfile::Magit, "status");
-        assert!(text.starts_with("COMMAND REFERENCE:"));
+    fn magit_status_contains_all_expected_keys() {
+        let keys = keys_for(&KeymapProfile::Magit, "status");
         for key in [
             "n", "L", "c", "b", "r", "e", "d", "D", "s", "S", "U", "a", "f", "p", "P", "u", "R",
             "q", "?", "Tab", "RET",
         ] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in magit status: {keys:?}"
             );
         }
     }
 
     #[test]
-    fn render_log_contains_prose_intro() {
-        let text = render_command_reference(&KeymapProfile::Magit, "log");
-        assert!(
-            text.contains("Edit REVSET above"),
-            "missing log intro in:\n{text}"
-        );
-        assert!(
-            text.contains("shortcut line"),
-            "missing shortcut hint in:\n{text}"
-        );
+    fn magit_log_contains_expected_keys() {
+        let keys = keys_for(&KeymapProfile::Magit, "log");
         for key in [
             "c", "b", "r", "e", "d", "D", "s", "S", "a", "R", "q", "?", "RET",
         ] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in log:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in magit log: {keys:?}"
             );
         }
     }
 
     #[test]
-    fn render_diff_has_refresh_close_help() {
-        let text = render_command_reference(&KeymapProfile::Magit, "diff");
+    fn magit_diff_has_refresh_close_help() {
+        let keys = keys_for(&KeymapProfile::Magit, "diff");
         for key in ["R", "q", "?", "RET"] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in diff:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in magit diff: {keys:?}"
             );
         }
     }
 
     #[test]
-    fn render_squash_has_toggle_select_close() {
-        let text = render_command_reference(&KeymapProfile::Magit, "squash");
+    fn magit_squash_has_toggle_select_close() {
+        let keys = keys_for(&KeymapProfile::Magit, "squash");
         for key in ["s", "a", "A", "u", "q", "Tab"] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in squash:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in magit squash: {keys:?}"
             );
         }
     }
 
     #[test]
-    fn render_squash_has_undo_key_in_both_profiles() {
+    fn squash_has_undo_key_in_both_profiles() {
         for profile in [KeymapProfile::Magit, KeymapProfile::Vim] {
-            let text = render_command_reference(&profile, "squash");
+            let entries = entries_for_window(&profile, "squash");
             assert!(
-                text.lines()
-                    .any(|l| l.starts_with('u') && l.contains("undo")),
-                "missing `u` undo binding in {profile:?} squash:\n{text}"
+                entries
+                    .iter()
+                    .any(|e| (e.key == "u" || e.key == "uu") && e.description.contains("undo")),
+                "missing undo binding in {profile:?} squash"
             );
         }
     }
 
     #[test]
-    fn render_squash_has_tab_fold_toggle() {
+    fn squash_has_tab_fold_toggle() {
         for profile in [KeymapProfile::Magit, KeymapProfile::Vim] {
-            let text = render_command_reference(&profile, "squash");
+            let entries = entries_for_window(&profile, "squash");
             assert!(
-                text.lines().any(|l| l.starts_with("Tab")),
-                "missing Tab fold toggle in {profile:?} squash:\n{text}"
-            );
-            assert!(
-                text.contains("toggle fold"),
-                "missing fold description in {profile:?} squash:\n{text}"
+                entries
+                    .iter()
+                    .any(|e| e.key == "Tab" && e.description.contains("toggle fold")),
+                "missing Tab fold toggle in {profile:?} squash"
             );
         }
     }
 
     #[test]
-    fn render_squash_has_edit_key() {
+    fn squash_has_edit_key() {
         for profile in [KeymapProfile::Magit, KeymapProfile::Vim] {
-            let text = render_command_reference(&profile, "squash");
+            let entries = entries_for_window(&profile, "squash");
             assert!(
-                text.lines().any(|l| l.starts_with('e')),
-                "missing `e` key for edit_hunk in {profile:?} squash:\n{text}"
-            );
-            assert!(
-                text.contains("edit hunk"),
-                "missing edit-hunk description in {profile:?} squash:\n{text}"
+                entries.iter().any(|e| {
+                    (e.key == "e" || e.key == "ee") && e.description.contains("edit hunk")
+                }),
+                "missing edit-hunk binding in {profile:?} squash"
             );
         }
     }
 
     #[test]
-    fn render_hunk_edit_has_command_reference_block() {
+    fn hunk_edit_has_save_and_close() {
         for profile in [KeymapProfile::Magit, KeymapProfile::Vim] {
-            let text = render_command_reference(&profile, "hunk-edit");
+            let entries = entries_for_window(&profile, "hunk-edit");
             assert!(
-                text.starts_with("COMMAND REFERENCE:"),
-                "missing header in {profile:?} hunk-edit:\n{text}"
+                entries
+                    .iter()
+                    .any(|e| e.description.contains("apply edited hunk")),
+                "missing save action in {profile:?} hunk-edit"
             );
             assert!(
-                text.contains("apply edited hunk"),
-                "missing save action in {profile:?} hunk-edit:\n{text}"
-            );
-            assert!(
-                text.contains("close"),
-                "missing close action in {profile:?} hunk-edit:\n{text}"
+                entries.iter().any(|e| e.description.contains("close")),
+                "missing close action in {profile:?} hunk-edit"
             );
         }
     }
 
     #[test]
-    fn render_describe_has_finalize_abort_help() {
-        let text = render_command_reference(&KeymapProfile::Magit, "describe");
-        assert!(text.starts_with("COMMAND REFERENCE:"));
-        assert!(text.contains("Ctrl-c Ctrl-c"), "missing finalize key");
-        assert!(text.contains("Ctrl-c Ctrl-k"), "missing abort key");
-        assert!(text.lines().any(|l| l.starts_with('?')), "missing help key");
+    fn describe_has_finalize_abort_help() {
+        let entries = entries_for_window(&KeymapProfile::Magit, "describe");
+        let keys: Vec<&str> = entries.iter().map(|e| e.key).collect();
+        assert!(
+            entries.iter().any(|e| e.key == "Ctrl-c Ctrl-c"),
+            "missing finalize key: {keys:?}"
+        );
+        assert!(
+            entries.iter().any(|e| e.key == "Ctrl-c Ctrl-k"),
+            "missing abort key: {keys:?}"
+        );
+        assert!(keys.contains(&"?"), "missing help key: {keys:?}");
     }
 
     #[test]
     fn none_profile_returns_empty_entries() {
         assert!(entries_for_window(&KeymapProfile::None, "status").is_empty());
-    }
-
-    #[test]
-    fn none_profile_renders_no_bindings_note() {
-        let text = render_command_reference(&KeymapProfile::None, "status");
-        assert!(text.starts_with("COMMAND REFERENCE:"), "missing header");
-        assert!(
-            text.contains("No default bindings active"),
-            "missing none-profile note in:\n{text}"
-        );
     }
 
     #[test]
@@ -738,26 +710,25 @@ mod tests {
 
     #[test]
     fn vim_profile_status_contains_two_letter_verbs() {
-        let text = render_command_reference(&KeymapProfile::Vim, "status");
-        assert!(text.starts_with("COMMAND REFERENCE:"));
+        let keys = keys_for(&KeymapProfile::Vim, "status");
         for key in [
             "nn", "ll", "ff", "pp", "PP", "uu", "ss", "UU", "bb", "rr", "ee", "dd", "D", "aa", "R",
             "q", "?", "Tab",
         ] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in vim status:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in vim status: {keys:?}"
             );
         }
     }
 
     #[test]
     fn vim_profile_log_contains_two_letter_verbs() {
-        let text = render_command_reference(&KeymapProfile::Vim, "log");
+        let keys = keys_for(&KeymapProfile::Vim, "log");
         for key in ["bb", "rr", "ee", "dd", "D", "aa", "R", "q", "?"] {
             assert!(
-                text.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in vim log:\n{text}"
+                has_key_prefix(&keys, key),
+                "missing key `{key}` in vim log: {keys:?}"
             );
         }
     }

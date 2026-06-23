@@ -37,9 +37,8 @@ Commit diffs are never refreshed.
 <jj diff -r <rev> output>
 ```
 
-That's it — the buffer is just whatever `jj diff` printed. Unlike the
-status and log buffers, there's no `COMMAND REFERENCE:` section
-appended.
+That's it — the buffer is just whatever `jj diff` printed. Press `?`
+in the buffer to see the active key bindings.
 
 ## Opening multiple diffs
 

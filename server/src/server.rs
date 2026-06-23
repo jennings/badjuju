@@ -109,7 +109,7 @@ impl tower_lsp::lsp_types::notification::Notification for WorkspaceTextDocumentC
     const METHOD: &'static str = "workspace/textDocumentContent/refresh";
 }
 
-use crate::commands::{self, CommandReference, DiffTarget};
+use crate::commands::{self, DiffTarget};
 use crate::cursor::{self, BufferKind};
 use crate::highlighting;
 use crate::jj::{Jj, RebaseInsert, RebaseMode};
@@ -159,12 +159,9 @@ struct PendingRebase {
 struct State {
     workspace_root: Option<PathBuf>,
     binary_path: Option<String>,
-    /// Active keymap profile — drives COMMAND REFERENCE rendering and the
-    /// `badjuju.keymap` / `badjuju.help` responses.
+    /// Active keymap profile — drives the `badjuju.keymap` / `badjuju.help`
+    /// responses.
     keymap_profile: KeymapProfile,
-    /// Per-buffer COMMAND REFERENCE overrides from the client (escape hatch).
-    /// Overrides replace the profile-rendered defaults for individual buffers.
-    command_reference: CommandReference,
     /// Latest text content for open documents, keyed by URI string.
     documents: HashMap<String, String>,
     /// URI of the open status.jujutsu buffer, if any. Set by did_open, cleared by did_close.
@@ -210,7 +207,6 @@ impl Default for State {
             workspace_root: None,
             binary_path: None,
             keymap_profile: KeymapProfile::Magit,
-            command_reference: CommandReference::default(),
             documents: HashMap::new(),
             open_status_uri: None,
             open_log_uri: None,
@@ -230,10 +226,10 @@ impl Default for State {
 impl State {
     fn jj(&self) -> Option<Jj> {
         let root = self.workspace_root.as_ref()?;
-        Some(
-            Jj::with_binary_or_default(self.binary_path.as_deref(), root)
-                .with_command_reference(self.command_reference.clone()),
-        )
+        Some(Jj::with_binary_or_default(
+            self.binary_path.as_deref(),
+            root,
+        ))
     }
 
     fn record_self_caused_op(&mut self, op_id: String) {
@@ -1097,26 +1093,6 @@ fn file_actions(uri: &str, line: usize, file: &str) -> Vec<CodeActionOrCommand> 
     ]
 }
 
-/// Parse the optional `commandReference` object passed in `initializationOptions`.
-/// Each of `status`, `log`, and `diff` is an optional string override. Missing
-/// or non-string values fall back to the profile-rendered defaults.
-fn parse_command_reference(value: &serde_json::Value, profile: &KeymapProfile) -> CommandReference {
-    let pick = |key: &str| -> Option<String> {
-        value
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-    };
-    CommandReference::with_profile(
-        profile,
-        pick("status"),
-        pick("log"),
-        pick("diff"),
-        pick("squash"),
-        pick("hunkEdit"),
-    )
-}
-
 #[tower_lsp::async_trait]
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
@@ -1140,13 +1116,6 @@ impl LanguageServer for Backend {
                 p
             })
             .unwrap_or_default();
-
-        let command_reference = params
-            .initialization_options
-            .as_ref()
-            .and_then(|o| o.get("commandReference"))
-            .map(|v| parse_command_reference(v, &keymap_profile))
-            .unwrap_or_else(|| CommandReference::from_profile(&keymap_profile));
 
         let search_start = params
             .root_uri
@@ -1187,7 +1156,6 @@ impl LanguageServer for Backend {
             let mut state = self.state.write().await;
             state.binary_path = binary_path;
             state.keymap_profile = keymap_profile;
-            state.command_reference = command_reference;
             state.workspace_root = workspace_root.clone();
             state.virtual_diffs_enabled = virtual_diffs_enabled;
         }
