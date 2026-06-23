@@ -1,8 +1,8 @@
 # Status buffer
 
 The status buffer lives at `.jj/badjuju/status.jujutsu` and is your
-home base. It combines `jj status`, the working-copy stack (`jj log`
-over a focused revset), and a one-screen command reference.
+home base. It combines `jj status` with the working-copy stack (`jj
+log` over a focused revset).
 
 ## Layout
 
@@ -14,10 +14,10 @@ STATUS:
 STACK: <revset expression>
 
 <jj log output over STACK>
-
-COMMAND REFERENCE:
-<one line per available action>
 ```
+
+Press `?` in the buffer to see the active key bindings — they're
+specific to each client, not embedded in the buffer.
 
 ### `STATUS:` section
 
@@ -34,14 +34,6 @@ ancestors for context.
 
 Some clients support `--stat` rendering server-side; when enabled, each
 commit's line is followed by a per-file change summary.
-
-### `COMMAND REFERENCE:` section
-
-A short, buffer-specific cheat sheet describing the key bindings or
-commands available in this buffer. The contents vary slightly by
-client; clients can also override the reference via initialization
-options. The aim is that you never have to leave the buffer to
-remember what `s` does.
 
 ## Generated commands
 
@@ -86,9 +78,9 @@ read the cursor line and identify a commit or file:
 - On a file row in the `STATUS:` section, the target is that file
   relative to `@`.
 
-If the cursor is on something else (a blank line, a section header,
-the command reference), most actions either operate on `@` as a
-sensible default or report that no target was found.
+If the cursor is on something else (a blank line, a section header),
+most actions either operate on `@` as a sensible default or report
+that no target was found.
 
 ## Auto-refresh
 

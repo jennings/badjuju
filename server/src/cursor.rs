@@ -259,7 +259,7 @@ pub fn cursor_target_at_line(content: &str, line: usize) -> Option<CursorTarget>
                 path: file,
             });
         }
-        if text.starts_with("STACK:") || text.starts_with("COMMAND REFERENCE:") {
+        if text.starts_with("STACK:") {
             return None;
         }
     }
@@ -294,7 +294,6 @@ fn is_squash_file_line(line: &str) -> bool {
         "To:  ",
         "SELECTED CHANGES:",
         "REMAINING CHANGES:",
-        "COMMAND REFERENCE:",
         "SQUASH TARGET",
     ] {
         if line.starts_with(prefix) {
@@ -476,7 +475,7 @@ pub struct FileCursorTarget {
 ///
 /// Returns `None` when the cursor doesn't sit on a file row, a hunk header,
 /// or a hunk content row — e.g., blank lines, section headers, commit-info
-/// lines, the `COMMAND REFERENCE` block, or hunk-edit buffers.
+/// lines, or hunk-edit buffers.
 pub fn file_target_at_line(
     content: &str,
     line: usize,
@@ -853,10 +852,7 @@ fn is_in_changes_section(lines: &[&str], line: usize) -> bool {
         if text.starts_with("WORKING COPY CHANGES (") || text.starts_with("PARENT CHANGES (") {
             return true;
         }
-        if text.starts_with("STACK:")
-            || text.starts_with("COMMAND REFERENCE:")
-            || match_commit_header(text).is_some()
-        {
+        if text.starts_with("STACK:") || match_commit_header(text).is_some() {
             return false;
         }
     }
@@ -876,7 +872,6 @@ fn parse_changes_file_line(line: &str) -> Option<String> {
     if line.starts_with("WORKING COPY CHANGES")
         || line.starts_with("PARENT CHANGES")
         || line.starts_with("STACK:")
-        || line.starts_with("COMMAND REFERENCE:")
         || line.starts_with("MESSAGE:")
         || line.starts_with("Preparing to squash")
         || line.starts_with("@  ")

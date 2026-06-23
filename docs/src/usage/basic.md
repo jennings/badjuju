@@ -8,8 +8,8 @@ client — if you've rebound them, substitute your own keys.
 ## Opening the status window
 
 The status window is your home base. It shows what files you've
-touched, the stack of commits leading up to `@` (the working copy),
-and a one-screen command reference at the bottom.
+touched and the stack of commits leading up to `@` (the working
+copy). Press `?` inside the buffer to see the active key bindings.
 
 To open it:
 
@@ -38,12 +38,6 @@ STACK: ancestors(reachable(@, mutable()), 2)
 ◆  spxlzwpr 18d66a82 20min stephen@example.com main
 │  fix(ci): set DESTDIR when installing redo
 ~
-
-COMMAND REFERENCE:
-n     new change
-L     open log
-d     describe
-...
 ```
 
 Once the buffer is open, single-key bindings (or `M-x` / Command

@@ -5,98 +5,11 @@ use tower_lsp::lsp_types::{FoldingRange, Url};
 
 use crate::cursor::{self, BufferKind};
 use crate::jj::{Jj, JjError, RebaseInsert, RebaseMode};
-use crate::keymap::{self, KeymapProfile};
 
 const STATUS_REVSET: &str = "ancestors(reachable(@, mutable()), 2)";
 
 /// Default revset for the log window when the client passes no explicit revset.
 const DEFAULT_LOG_REVSET: &str = "ancestors(mutable(), 2)";
-
-/// In-buffer COMMAND REFERENCE text for each generated buffer type.
-///
-/// Defaults are rendered from the active `KeymapProfile`. Clients may supply
-/// override text via `initializationOptions.commandReference` as an escape
-/// hatch when their actual keybindings differ from the profile's defaults.
-#[derive(Debug, Clone)]
-pub struct CommandReference {
-    status: String,
-    log: String,
-    diff: String,
-    squash: String,
-    hunk_edit: String,
-}
-
-impl Default for CommandReference {
-    fn default() -> Self {
-        Self::from_profile(&KeymapProfile::Magit)
-    }
-}
-
-impl CommandReference {
-    /// Render all buffer reference texts from the given profile.
-    pub fn from_profile(profile: &KeymapProfile) -> Self {
-        Self {
-            status: keymap::render_command_reference(profile, "status"),
-            log: keymap::render_command_reference(profile, "log"),
-            diff: keymap::render_command_reference(profile, "diff"),
-            squash: keymap::render_command_reference(profile, "squash"),
-            hunk_edit: keymap::render_command_reference(profile, "hunk-edit"),
-        }
-    }
-
-    /// Build from a profile with optional per-buffer client overrides.
-    ///
-    /// `None` for a field means "use the profile default"; a `Some` value
-    /// replaces the rendered text entirely (the escape-hatch path used by
-    /// clients whose keybindings differ from any built-in profile).
-    pub fn new(
-        status: Option<String>,
-        log: Option<String>,
-        diff: Option<String>,
-        squash: Option<String>,
-        hunk_edit: Option<String>,
-    ) -> Self {
-        Self::with_profile(&KeymapProfile::Magit, status, log, diff, squash, hunk_edit)
-    }
-
-    pub fn with_profile(
-        profile: &KeymapProfile,
-        status: Option<String>,
-        log: Option<String>,
-        diff: Option<String>,
-        squash: Option<String>,
-        hunk_edit: Option<String>,
-    ) -> Self {
-        let base = Self::from_profile(profile);
-        Self {
-            status: status.unwrap_or(base.status),
-            log: log.unwrap_or(base.log),
-            diff: diff.unwrap_or(base.diff),
-            squash: squash.unwrap_or(base.squash),
-            hunk_edit: hunk_edit.unwrap_or(base.hunk_edit),
-        }
-    }
-
-    pub fn status(&self) -> &str {
-        &self.status
-    }
-
-    pub fn log(&self) -> &str {
-        &self.log
-    }
-
-    pub fn diff(&self) -> &str {
-        &self.diff
-    }
-
-    pub fn squash(&self) -> &str {
-        &self.squash
-    }
-
-    pub fn hunk_edit(&self) -> &str {
-        &self.hunk_edit
-    }
-}
 
 /// Pre-defined revset shortcuts shown in the log.jujutsu header.
 /// Each entry is (label, revset). The label is also used to align columns.
@@ -329,22 +242,20 @@ pub fn write_status_with_content(
 
     let content = if changes.is_empty() {
         format!(
-            "{}{}\n\nSTACK: {}\n\n{}\n\n{}",
+            "{}{}\n\nSTACK: {}\n\n{}\n",
             prelude,
             header_block,
             STATUS_REVSET,
             stack.trim_end(),
-            jj.command_reference().status(),
         )
     } else {
         format!(
-            "{}{}\n\n{}\n\nSTACK: {}\n\n{}\n\n{}",
+            "{}{}\n\n{}\n\nSTACK: {}\n\n{}\n",
             prelude,
             header_block,
             changes,
             STATUS_REVSET,
             stack.trim_end(),
-            jj.command_reference().status(),
         )
     };
 
@@ -536,11 +447,10 @@ pub fn run_log_with_content(
     let output = jj.log_with_stat(revset, true)?;
 
     let content = format!(
-        "REVSET: {}\n{}\n\nOUTPUT:\n\n{}\n\n{}",
+        "REVSET: {}\n{}\n\nOUTPUT:\n\n{}\n",
         revset,
         render_log_shortcuts(),
         output.trim_end(),
-        jj.command_reference().log(),
     );
 
     let dir = badjuju_dir(workspace)?;
@@ -574,12 +484,11 @@ pub fn filelog_content(jj: &Jj, target: &FileLogTarget) -> Result<String, Comman
     };
     let output = jj.log_file(revset, &target.path)?;
     Ok(format!(
-        "FILE: {}\nREVSET: {}\n{}\n\nOUTPUT:\n\n{}\n\n{}",
+        "FILE: {}\nREVSET: {}\n{}\n\nOUTPUT:\n\n{}\n",
         target.path,
         revset,
         render_log_shortcuts(),
         output.trim_end(),
-        jj.command_reference().log(),
     ))
 }
 
@@ -901,8 +810,7 @@ pub fn run_squash_window(
          SELECTED CHANGES:\n\
          \n\
          REMAINING CHANGES:\n\
-         {remaining}{}",
-        jj.command_reference().squash(),
+         {remaining}"
     );
 
     let dir = badjuju_dir(workspace)?;
@@ -1012,9 +920,7 @@ pub fn regenerate_squash_window(
          SELECTED CHANGES:\n\
          {selected_section}\
          REMAINING CHANGES:\n\
-         {remaining_section}\
-         {}",
-        jj.command_reference().squash(),
+         {remaining_section}"
     );
 
     if write_to_disk {
@@ -1195,7 +1101,6 @@ fn render_hunk_edit_buffer(
     file: &str,
     original_header: &str,
     hunk_body: &str,
-    command_reference: &str,
 ) -> String {
     let mut out = String::new();
     out.push_str("JJ: Edit the +/- lines below, then save to apply.\n");
@@ -1215,8 +1120,6 @@ fn render_hunk_edit_buffer(
     if !hunk_body.ends_with('\n') {
         out.push('\n');
     }
-    out.push('\n');
-    out.push_str(command_reference);
     out
 }
 
@@ -1232,9 +1135,6 @@ pub fn parse_hunk_edit_buffer(text: &str) -> Option<(String, String)> {
         if line.starts_with("JJ:") {
             continue;
         }
-        if line.starts_with("COMMAND REFERENCE:") {
-            break;
-        }
         if !in_body {
             if line.starts_with("@@") {
                 header = Some(line.to_string());
@@ -1243,7 +1143,7 @@ pub fn parse_hunk_edit_buffer(text: &str) -> Option<(String, String)> {
             continue;
         }
         // Inside body: collect only `+/-/space` lines. Anything else ends the
-        // body (a stray COMMAND REFERENCE block, blank tail, etc.).
+        // body (a blank tail, stray text, etc.).
         if line.starts_with('+') || line.starts_with('-') || line.starts_with(' ') {
             body_lines.push(line);
         } else {
@@ -1351,7 +1251,6 @@ pub fn run_squash_open_hunk_edit(
         &hunk.file,
         &hunk.header,
         &hunk.content,
-        jj.command_reference().hunk_edit(),
     );
     std::fs::write(&path, &content)?;
 
@@ -1488,17 +1387,14 @@ pub fn squash_folding_ranges(content: &str) -> Vec<FoldingRange> {
     let lines: Vec<&str> = content.lines().collect();
     let mut ranges = Vec::new();
 
-    let cmd_ref_line = lines
-        .iter()
-        .position(|l| l.starts_with("COMMAND REFERENCE:"))
-        .unwrap_or(lines.len());
+    let buffer_end = lines.len();
 
     let selected_line = lines.iter().position(|l| *l == "SELECTED CHANGES:");
     let remaining_line = lines.iter().position(|l| *l == "REMAINING CHANGES:");
 
     for (section_start, section_end) in [
-        (selected_line, remaining_line.unwrap_or(cmd_ref_line)),
-        (remaining_line, cmd_ref_line),
+        (selected_line, remaining_line.unwrap_or(buffer_end)),
+        (remaining_line, buffer_end),
     ] {
         let Some(ss) = section_start else { continue };
         squash_section_file_hunk_folds(&lines, ss + 1, section_end, &mut ranges);
@@ -1624,10 +1520,9 @@ pub fn run_diff_commit(
     let commit_id = jj.commit_id_of(rev)?;
     let output = jj.diff(&commit_id)?;
     let content = format!(
-        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n\n{}",
+        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n",
         commit_id,
         output.trim_end(),
-        jj.command_reference().diff(),
     );
     let dir = badjuju_dir(workspace)?;
     let path = dir.join(format!("diff-commit-{}.jujutsu", short_id(&commit_id)));
@@ -1665,10 +1560,9 @@ pub fn run_diff_commit_virtual(
 pub fn diff_content_for_change(jj: &Jj, change_id: &str) -> Result<String, CommandError> {
     let output = jj.diff(change_id)?;
     Ok(format!(
-        "CHANGE_ID: {}\n\nDIFF:\n\n{}\n\n{}",
+        "CHANGE_ID: {}\n\nDIFF:\n\n{}\n",
         change_id,
         output.trim_end(),
-        jj.command_reference().diff(),
     ))
 }
 
@@ -1677,10 +1571,9 @@ pub fn diff_content_for_change(jj: &Jj, change_id: &str) -> Result<String, Comma
 pub fn diff_content_for_commit(jj: &Jj, commit_id: &str) -> Result<String, CommandError> {
     let output = jj.diff(commit_id)?;
     Ok(format!(
-        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n\n{}",
+        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n",
         commit_id,
         output.trim_end(),
-        jj.command_reference().diff(),
     ))
 }
 
@@ -2191,11 +2084,7 @@ pub fn status_folding_ranges(content: &str) -> Vec<FoldingRange> {
     changes_folding_ranges(&lines, stack_start, &mut ranges);
 
     // --- STACK per-commit folds ---
-    let stack_end = lines[stack_start..]
-        .iter()
-        .position(|l| l.starts_with("COMMAND REFERENCE:"))
-        .map(|i| stack_start + i)
-        .unwrap_or(lines.len());
+    let stack_end = lines.len();
 
     let mut current_header: Option<usize> = None;
     let mut last_nonempty: Option<usize> = None;
@@ -2207,7 +2096,7 @@ pub fn status_folding_ranges(content: &str) -> Vec<FoldingRange> {
         .skip(stack_start + 1)
     {
         let is_commit = cursor::match_commit_header(line).is_some();
-        let is_section = line.starts_with("COMMAND REFERENCE:") || line.starts_with("STACK:");
+        let is_section = line.starts_with("STACK:");
 
         if is_commit || is_section {
             if let (Some(header), Some(last)) = (current_header, last_nonempty)
@@ -2502,7 +2391,6 @@ mod tests {
         assert!(content.contains("@  :"), "missing @   header:\n{content}");
         assert!(content.contains("@- :"), "missing @-  header:\n{content}");
         assert!(content.contains("STACK:"));
-        assert!(content.contains("COMMAND REFERENCE:"));
     }
 
     #[test]
@@ -2568,138 +2456,6 @@ mod tests {
     }
 
     #[test]
-    fn run_status_command_reference_matches_keybindings() {
-        let dir = tempdir().unwrap();
-        let jj = init_repo(dir.path());
-        let uri = run_status(&jj, dir.path()).expect("run_status failed");
-        let path = uri.strip_prefix("file://").unwrap();
-        let content = std::fs::read_to_string(path).unwrap();
-        // Every key in the magit status profile must appear at the start of a line.
-        for key in [
-            "n", "L", "r", "e", "d", "D", "s", "U", "a", "f", "p", "P", "u", "R", "q", "?",
-        ] {
-            assert!(
-                content.lines().any(|l| l.starts_with(key)),
-                "missing key `{key}` in status command reference:\n{content}"
-            );
-        }
-        // 'r' IS now in status — bound to badjuju.rebase.
-    }
-
-    #[test]
-    fn command_reference_defaults_render_from_magit_profile() {
-        use crate::keymap::{KeymapProfile, render_command_reference};
-        let default = CommandReference::default();
-        assert_eq!(
-            default.status(),
-            render_command_reference(&KeymapProfile::Magit, "status")
-        );
-        assert_eq!(
-            default.log(),
-            render_command_reference(&KeymapProfile::Magit, "log")
-        );
-        assert_eq!(
-            default.diff(),
-            render_command_reference(&KeymapProfile::Magit, "diff")
-        );
-        assert_eq!(
-            default.squash(),
-            render_command_reference(&KeymapProfile::Magit, "squash")
-        );
-    }
-
-    #[test]
-    fn command_reference_override_passes_through_each_buffer() {
-        let dir = tempdir().unwrap();
-        let reference = CommandReference::new(
-            Some("CUSTOM STATUS REF".to_string()),
-            Some("CUSTOM LOG REF".to_string()),
-            Some("CUSTOM DIFF REF".to_string()),
-            None,
-            None,
-        );
-        let jj = Jj::with_binary_or_default(None, dir.path()).with_command_reference(reference);
-        std::process::Command::new("jj")
-            .args(["git", "init"])
-            .current_dir(dir.path())
-            .output()
-            .expect("jj git init failed");
-
-        let status_uri = run_status(&jj, dir.path()).unwrap();
-        let status_content =
-            std::fs::read_to_string(status_uri.strip_prefix("file://").unwrap()).unwrap();
-        assert!(
-            status_content.contains("CUSTOM STATUS REF"),
-            "expected status override in:\n{status_content}"
-        );
-        assert!(
-            !status_content
-                .lines()
-                .any(|l| l.starts_with("n") && l.contains("new change")),
-            "default reference text should not leak through when overridden:\n{status_content}"
-        );
-
-        let log_uri = run_log(&jj, dir.path(), "@").unwrap();
-        let log_content =
-            std::fs::read_to_string(log_uri.strip_prefix("file://").unwrap()).unwrap();
-        assert!(
-            log_content.contains("CUSTOM LOG REF"),
-            "expected log override in:\n{log_content}"
-        );
-
-        let (diff_uri, _) = run_diff_change(&jj, dir.path(), "@").unwrap();
-        let diff_content =
-            std::fs::read_to_string(diff_uri.strip_prefix("file://").unwrap()).unwrap();
-        assert!(
-            diff_content.contains("CUSTOM DIFF REF"),
-            "expected diff override in:\n{diff_content}"
-        );
-    }
-
-    #[test]
-    fn command_reference_partial_override_falls_back_per_field() {
-        let dir = tempdir().unwrap();
-        // Only override the log reference; status and diff should use defaults.
-        let reference = CommandReference::new(
-            None,
-            Some("LOG ONLY OVERRIDE".to_string()),
-            None,
-            None,
-            None,
-        );
-        let jj = Jj::with_binary_or_default(None, dir.path()).with_command_reference(reference);
-        std::process::Command::new("jj")
-            .args(["git", "init"])
-            .current_dir(dir.path())
-            .output()
-            .expect("jj git init failed");
-
-        let status_content = std::fs::read_to_string(
-            run_status(&jj, dir.path())
-                .unwrap()
-                .strip_prefix("file://")
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            status_content.lines().any(|l| l.starts_with("n")),
-            "status reference should still be the default (n = new change); got:\n{status_content}"
-        );
-
-        let log_content = std::fs::read_to_string(
-            run_log(&jj, dir.path(), "@")
-                .unwrap()
-                .strip_prefix("file://")
-                .unwrap(),
-        )
-        .unwrap();
-        assert!(
-            log_content.contains("LOG ONLY OVERRIDE"),
-            "log reference should be overridden; got:\n{log_content}"
-        );
-    }
-
-    #[test]
     fn run_log_writes_file_with_revset_header() {
         let dir = tempdir().unwrap();
         let jj = init_repo(dir.path());
@@ -2710,7 +2466,7 @@ mod tests {
     }
 
     #[test]
-    fn run_log_includes_output_heading_and_command_reference() {
+    fn run_log_includes_output_heading() {
         let dir = tempdir().unwrap();
         let jj = init_repo(dir.path());
         let uri = run_log(&jj, dir.path(), "@").expect("run_log failed");
@@ -2719,20 +2475,6 @@ mod tests {
         assert!(
             content.contains("OUTPUT:"),
             "missing OUTPUT heading:\n{content}"
-        );
-        assert!(
-            content.contains("COMMAND REFERENCE:"),
-            "missing command reference:\n{content}"
-        );
-        assert!(
-            content.contains("Edit REVSET above"),
-            "missing revset edit hint:\n{content}"
-        );
-        assert!(
-            content
-                .lines()
-                .any(|l| l.starts_with("a") && l.contains("abandon")),
-            "missing abandon hint:\n{content}"
         );
     }
 
@@ -3138,10 +2880,6 @@ mod tests {
         assert!(
             content.contains("readme.txt"),
             "diff body should mention readme.txt:\n{content}"
-        );
-        assert!(
-            content.contains("COMMAND REFERENCE:"),
-            "missing command reference:\n{content}"
         );
     }
 
@@ -4069,7 +3807,7 @@ mod tests {
 
     #[test]
     fn status_folding_ranges_returns_empty_without_stack_section() {
-        let content = "@  : (empty)\n@- : (empty)\n\nCOMMAND REFERENCE:\nkeys";
+        let content = "@  : (empty)\n@- : (empty)\n";
         let ranges = status_folding_ranges(content);
         assert!(ranges.is_empty(), "expected no ranges: {ranges:?}");
     }
@@ -4084,7 +3822,6 @@ mod tests {
             "│  M src/b.rs\n",
             "@  qrstuvwx second commit\n",
             "   M src/c.rs\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
         assert_eq!(ranges.len(), 2, "expected 2 ranges, got: {ranges:?}");
@@ -4229,7 +3966,6 @@ mod tests {
             "@  : (empty)\n@- : (empty)\n\n",
             "STACK: ancestors(@, 2)\n\n",
             "@  abcdefgh commit with no files\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
         assert!(
@@ -4341,7 +4077,6 @@ mod tests {
             "STACK: ancestors(@, 2)\n\n",
             "○  abcdefgh some commit\n",
             "   M src/a.rs\n",
-            "\nCOMMAND REFERENCE:\nkeys"
         );
         if hunks.is_empty() {
             format!("@  : (empty)\n@- : (empty)\n\n{section_header}\n{file}\n\n{stack}")
@@ -4450,7 +4185,6 @@ mod tests {
             "STACK: ancestors(@, 2)\n\n",
             "○  abcdefgh commit\n",
             "   M src/a.rs\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
         assert_eq!(
@@ -4475,7 +4209,6 @@ mod tests {
             "│  M src/a.rs\n",
             "@  qrstuvwx second commit\n",
             "   M src/b.rs\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
         // 1 section + 1 file + 1 hunk + 2 stack = 5
@@ -4512,7 +4245,6 @@ mod tests {
             "│    src/c.csproj | 3 +++\n",
             "○  pmlukpno c3427863 third commit\n",
             "│  src/d.do | 4 ++--\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
 
@@ -4591,7 +4323,6 @@ mod tests {
             "STACK: ancestors(@, 2)\n\n",
             "○  abcdefgh commit\n",
             "   M src/a.rs\n",
-            "\nCOMMAND REFERENCE:\nkeys",
         );
         let ranges = status_folding_ranges(content);
         for r in &ranges {
@@ -4621,9 +4352,6 @@ src/a.rs
 -old
 +new1
 +new2
-
-COMMAND REFERENCE:
-(save) apply
 ";
         let (header, body) = parse_hunk_edit_buffer(text).expect("buffer should parse");
         assert_eq!(header, "@@ -1,2 +1,3 @@");
@@ -4640,7 +4368,6 @@ JJ: into: def
 src/a.rs
 @@ -1,2 +1,3 @@
 
-COMMAND REFERENCE:
 ";
         assert!(parse_hunk_edit_buffer(text).is_none());
     }
@@ -4687,7 +4414,6 @@ COMMAND REFERENCE:
             "src/a.rs",
             "@@ -1,1 +1,1 @@",
             "-old\n+new\n",
-            "COMMAND REFERENCE:\n(save) apply",
         );
         assert!(buf.contains("JJ: action: squash"));
         assert!(buf.contains("JJ: from: abcd"));
@@ -4695,7 +4421,6 @@ COMMAND REFERENCE:
         assert!(buf.contains("JJ: file: src/a.rs"));
         assert!(buf.contains("JJ: original-header: @@ -1,1 +1,1 @@"));
         assert!(buf.contains("\nsrc/a.rs\n@@ -1,1 +1,1 @@\n-old\n+new"));
-        assert!(buf.contains("COMMAND REFERENCE:"));
     }
 
     #[test]
@@ -4712,8 +4437,6 @@ STACK: ancestors(reachable(@, mutable()), 2)
 │  working copy description
 ○  ffff5678 cccc9999 2min stephen@example.com
 │  parent description
-
-COMMAND REFERENCE:
 ";
         let full_change_id = "abcd1234aaaaaaaaaaaaaaaaaaaaaaaa";
         let line = find_change_id_line(content, full_change_id).expect("expected match");
@@ -4770,10 +4493,6 @@ STACK:
         assert!(
             content.contains("add alpha"),
             "expected commit description in:\n{content}"
-        );
-        assert!(
-            content.contains("COMMAND REFERENCE:"),
-            "expected command reference block in:\n{content}"
         );
     }
 
