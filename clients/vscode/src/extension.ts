@@ -805,36 +805,56 @@ export async function activate(context: ExtensionContext): Promise<BadjujuApi> {
       }
       await openServerResult(result as string);
     }),
-    commands.registerCommand("badjuju.bookmark.prompt", async () => {
-      const SUB_ACTIONS = [
-        {
-          label: "create",
-          description: "Create a new bookmark at cursor revision",
-        },
-        {
-          label: "move",
-          description: "Move an existing bookmark to cursor revision",
-        },
-        { label: "delete", description: "Delete a bookmark" },
-        {
-          label: "track",
-          description: "Track a remote bookmark (e.g. main@origin)",
-        },
-        {
-          label: "forget",
-          description: "Forget a bookmark without recording deletion",
-        },
-      ];
-      const picked = await window.showQuickPick(SUB_ACTIONS, {
-        title: "jj bookmark — choose action",
-        placeHolder: "Select a bookmark action",
-      });
-      if (!picked) return;
+    // `arg` is optional: a sub-action name ("create" | "move" | "delete" |
+    // "track" | "forget") or `{subAction}`. When given (the `b c`/`b m`/...
+    // chord keybindings) the QuickPick is skipped; the command palette
+    // passes nothing and gets the picker.
+    commands.registerCommand(
+      "badjuju.bookmark.prompt",
+      async (arg?: string | { subAction?: string }) => {
+        const SUB_ACTIONS = [
+          {
+            label: "create",
+            description: "Create a new bookmark at cursor revision",
+          },
+          {
+            label: "move",
+            description: "Move an existing bookmark to cursor revision",
+          },
+          { label: "delete", description: "Delete a bookmark" },
+          {
+            label: "track",
+            description: "Track a remote bookmark (e.g. main@origin)",
+          },
+          {
+            label: "forget",
+            description: "Forget a bookmark without recording deletion",
+          },
+        ];
+        const preset = typeof arg === "string" ? arg : arg?.subAction;
+        let subAction: string;
+        if (preset !== undefined) {
+          if (!SUB_ACTIONS.some((a) => a.label === preset)) {
+            window.showInformationMessage(
+              `bookmark: unknown sub-action "${preset}"`,
+            );
+            return;
+          }
+          subAction = preset;
+        } else {
+          const picked = await window.showQuickPick(SUB_ACTIONS, {
+            title: "jj bookmark — choose action",
+            placeHolder: "Select a bookmark action",
+          });
+          if (!picked) return;
+          subAction = picked.label;
+        }
 
-      const cursorArgs = cursorArgsForActiveEditor();
-      const revision: RevisionArg = cursorArgs ? cursorArgs[0] : "@";
-      await runBookmarkPrompt(picked.label, revision);
-    }),
+        const cursorArgs = cursorArgsForActiveEditor();
+        const revision: RevisionArg = cursorArgs ? cursorArgs[0] : "@";
+        await runBookmarkPrompt(subAction, revision);
+      },
+    ),
     // Client-side commands invoked by server-provided code actions. The server
     // ships {command: "badjuju.client.bookmarkPrompt", arguments: [<revision>]}
     // when a code action needs a bookmark name that the server can't prompt for.

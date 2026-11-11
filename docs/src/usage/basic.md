@@ -79,7 +79,7 @@ In the describe buffer:
 | Client | Finalize | Abort |
 | ------ | -------- | ----- |
 | Neovim | `<C-c><C-c>` | `<C-c><C-k>` |
-| VS Code | `Ctrl+Enter` | `Escape Escape` |
+| VS Code | `Ctrl+C Ctrl+C` | `Ctrl+C Ctrl+K` |
 | Emacs | `C-c C-c` | `C-c C-k` |
 | Helix | `:write` then `:quit` | `:quit!` |
 
@@ -97,10 +97,9 @@ There are two diff modes:
 - **Commit diff** — pinned to an immutable *commit id*. The view never
   changes; useful for "what did this exact snapshot look like?"
 
-To open a change diff, place the cursor on a commit and press `D`. In
-Emacs, that's `D` from the status or log buffer; in VS Code/Neovim
-magit, also `D`. To open a commit diff in VS Code, use
-`Ctrl+Shift+D`.
+To open a change diff, place the cursor on a commit and press `d`
+(magit profile; `=` in the vim profile). To open a commit diff, press
+`D` (all clients with hotkeys).
 
 You can have multiple diff buffers open simultaneously — each one is a
 separate file (`diff-change-<id>.jujutsu` or

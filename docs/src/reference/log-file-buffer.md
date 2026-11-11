@@ -16,8 +16,11 @@ file, distinct from the main [log buffer](./log-buffer.md).
 Place the cursor on a file row inside the [status
 buffer](./status-buffer.md) and:
 
-- **Magit profile** (Neovim, VS Code, Emacs): press `l f`.
-- **Vim profile**: press `l f`.
+- **Magit profile** (Neovim, Emacs): press `l f`.
+- **Vim profile** (Neovim): press `l f`.
+- **VS Code**: not bound yet — the key is listed by `?` help but needs
+  a client command (tracked in
+  [#68](https://github.com/jennings/badjuju/issues/68)).
 - **Helix**: press `Space a` and pick **Log `<file>`**.
 
 You can also drive it directly:
