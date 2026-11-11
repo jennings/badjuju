@@ -5,14 +5,6 @@
  * shrink. Remove an entry in the same change that adds its test.
  */
 export const UNCOVERED_COMMANDS: readonly string[] = [
-  // Squash workflow — #102
-  "badjuju.cancel.run",
-  "badjuju.squash.edit_hunk.cursor",
-  "badjuju.squash.file",
-  "badjuju.squash.select_all.run",
-  "badjuju.squash.select_none.run",
-  "badjuju.squash.toggle.cursor",
-  "badjuju.unsquash.file",
   // Remotes — #103
   "badjuju.fetch.run",
   "badjuju.push.forceWithLease",
