@@ -27,6 +27,7 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as vscode from "vscode";
 import type { BadjujuApi } from "../lib/api";
@@ -75,7 +76,8 @@ export function currentOperation(repoPath: string): string {
  *
  * - suiteSetup: wait for the extension, record the repo's operation.
  * - setup: close all editors, record the repo's operation.
- * - teardown / suiteTeardown: close all editors, `jj op restore` the
+ * - teardown / suiteTeardown: close all editors, cancel any pending
+ *   squash/rebase selection held by the server, and `jj op restore` the
  *   recorded operation. That also reverts working-copy files the test wrote.
  *
  * Call it first in the `suite()` body so its suiteSetup runs before the
@@ -95,6 +97,10 @@ export function useIsolatedRepo(): RepoContext {
   });
   teardown(async () => {
     await closeAllEditors();
+    // Server-side command (auto-registered by the language client), not
+    // the client's `badjuju.cancel.run` wrapper: clears pending squash and
+    // rebase sources without opening an editor.
+    await vscode.commands.executeCommand("badjuju.cancel");
     jj(repoPath, ["op", "restore", testOp]);
   });
   suiteTeardown(async () => {
@@ -102,6 +108,62 @@ export function useIsolatedRepo(): RepoContext {
     jj(repoPath, ["op", "restore", suiteOp]);
   });
   return { repoPath };
+}
+
+/**
+ * Put the cursor at the start of the first line of `editor` containing
+ * `needle`, failing (with the buffer text) if there is none.
+ */
+export function placeCursorOn(editor: vscode.TextEditor, needle: string): void {
+  const line = editor.document
+    .getText()
+    .split("\n")
+    .findIndex((l) => l.includes(needle));
+  if (line < 0) {
+    throw new Error(
+      `no line containing ${JSON.stringify(needle)} in ${editor.document.uri}:\n${editor.document.getText()}`,
+    );
+  }
+  const pos = new vscode.Position(line, 0);
+  editor.selection = new vscode.Selection(pos, pos);
+}
+
+/**
+ * After `badjuju.describe.open`: wait for the describe buffer, replace its
+ * message body with `message`, and save it (which runs `jj describe`).
+ */
+export async function saveDescribeMessage(message: string): Promise<void> {
+  const { document: doc } = await waitForActiveEditor(
+    (u) => u.path.endsWith("/describe.jujutsu"),
+    "describe.jujutsu",
+  );
+  // The buffer must show what the server just wrote for this commit, not a
+  // stale copy from an earlier describe session.
+  const onDisk = readFileSync(doc.uri.fsPath, "utf-8");
+  await waitForDocText(
+    doc.uri,
+    (t) => t === onDisk,
+    "describe buffer matches the file on disk",
+  );
+  // Replace only the description body (before the first "JJ:" line).
+  const separatorLine = doc
+    .getText()
+    .split("\n")
+    .findIndex((l) => l.startsWith("JJ:"));
+  const endPos =
+    separatorLine >= 0
+      ? new vscode.Position(separatorLine, 0)
+      : new vscode.Position(doc.lineCount, 0);
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(
+    doc.uri,
+    new vscode.Range(new vscode.Position(0, 0), endPos),
+    `${message}\n`,
+  );
+  if (!(await vscode.workspace.applyEdit(edit))) {
+    throw new Error(`could not apply describe edit to ${doc.uri}`);
+  }
+  await doc.save();
 }
 
 /**

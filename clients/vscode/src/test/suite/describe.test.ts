@@ -1,8 +1,8 @@
 import * as assert from "node:assert";
-import { readFileSync } from "node:fs";
 import * as vscode from "vscode";
 import {
   jj,
+  saveDescribeMessage,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForDocText,
@@ -11,43 +11,6 @@ import {
 
 suite("E2E: describe save flow", () => {
   const ctx = useIsolatedRepo();
-
-  /** Open describe.jujutsu for @ and replace its message body with `message`. */
-  async function editAndSaveDescribe(message: string): Promise<void> {
-    await vscode.commands.executeCommand("badjuju.describe.open");
-    const { document: doc } = await waitForActiveEditor(
-      (u) => u.path.endsWith("/describe.jujutsu"),
-      "describe.jujutsu",
-    );
-    // The buffer must show what the server just wrote for this commit, not
-    // a stale copy from an earlier describe session.
-    const onDisk = readFileSync(doc.uri.fsPath, "utf-8");
-    await waitForDocText(
-      doc.uri,
-      (t) => t === onDisk,
-      "describe buffer matches the file on disk",
-    );
-    // Replace only the description body (before the first "JJ:" line).
-    const separatorLine = doc
-      .getText()
-      .split("\n")
-      .findIndex((l) => l.startsWith("JJ:"));
-    const endPos =
-      separatorLine >= 0
-        ? new vscode.Position(separatorLine, 0)
-        : new vscode.Position(doc.lineCount, 0);
-    const edit = new vscode.WorkspaceEdit();
-    edit.replace(
-      doc.uri,
-      new vscode.Range(new vscode.Position(0, 0), endPos),
-      `${message}\n`,
-    );
-    assert.ok(
-      await vscode.workspace.applyEdit(edit),
-      "describe edit was applied",
-    );
-    await doc.save();
-  }
 
   test("badjuju.describe.open opens a file:// URI", async () => {
     await vscode.commands.executeCommand("badjuju.describe.open");
@@ -64,7 +27,8 @@ suite("E2E: describe save flow", () => {
 
   test("editing and saving describe.jujutsu updates the commit description", async () => {
     const message = `Test description ${Date.now()}`;
-    await editAndSaveDescribe(message);
+    await vscode.commands.executeCommand("badjuju.describe.open");
+    await saveDescribeMessage(message);
     await waitForJj(
       ctx.repoPath,
       ["log", "-r@", "--no-graph", "-T", "description"],
@@ -86,7 +50,8 @@ suite("E2E: describe save flow", () => {
       "precondition: status lacks the new message",
     );
 
-    await editAndSaveDescribe(message);
+    await vscode.commands.executeCommand("badjuju.describe.open");
+    await saveDescribeMessage(message);
 
     // No status.open here: the open buffer must update by itself.
     await waitForDocText(
