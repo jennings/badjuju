@@ -1,8 +1,8 @@
 import * as assert from "node:assert";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as vscode from "vscode";
 import {
+  run,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForDocText,
@@ -19,7 +19,7 @@ suite("E2E: virtual diff URI scheme", () => {
   });
 
   setup(async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     await waitForActiveEditor(
       (u) => u.path.endsWith("/status.jujutsu"),
       "status",
@@ -29,7 +29,7 @@ suite("E2E: virtual diff URI scheme", () => {
   // Diffs open in ViewColumn.Beside, so focus may stay on status: look at
   // all visible editors, not just the active one.
   const openChangeDiff = async () => {
-    await vscode.commands.executeCommand("badjuju.diff.cursor");
+    await run("badjuju.diff.cursor");
     return (
       await waitForVisibleEditor(
         (u) => u.scheme === "badjuju-diff" && u.path.startsWith("/change/"),
@@ -38,7 +38,7 @@ suite("E2E: virtual diff URI scheme", () => {
     ).document;
   };
   const openCommitDiff = async () => {
-    await vscode.commands.executeCommand("badjuju.diff.cursor.commit");
+    await run("badjuju.diff.cursor.commit");
     return (
       await waitForVisibleEditor(
         (u) => u.scheme === "badjuju-diff" && u.path.startsWith("/commit/"),

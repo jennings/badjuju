@@ -3,6 +3,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import {
   jj,
+  run,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForJj,
@@ -45,7 +46,7 @@ suite("E2E: mutating commands", () => {
   test("badjuju.new.open creates a child of @ and opens status", async () => {
     const before = changeIdOf("@");
 
-    await vscode.commands.executeCommand("badjuju.new.open");
+    await run("badjuju.new.open");
 
     await waitForRev("@-", before, "new @ is a child of the old @");
     await waitForStatusEditor("new.open");
@@ -55,7 +56,7 @@ suite("E2E: mutating commands", () => {
     const original = changeIdOf("@");
     jj(ctx.repoPath, ["new", "-m", "temp commit for undo test"]);
 
-    await vscode.commands.executeCommand("badjuju.undo.open");
+    await run("badjuju.undo.open");
 
     await waitForRev("@", original, "undo restores the previous @");
     await waitForStatusEditor("undo.open");
@@ -69,7 +70,7 @@ suite("E2E: mutating commands", () => {
     const changeB = changeIdOf("@");
     jj(ctx.repoPath, ["new", changeA]);
 
-    await vscode.commands.executeCommand("badjuju.next.open");
+    await run("badjuju.next.open");
 
     await waitForRev("@-", changeB, "@ moved onto B");
     await waitForStatusEditor("next.open");
@@ -82,7 +83,7 @@ suite("E2E: mutating commands", () => {
     jj(ctx.repoPath, ["new", "-m", "commit B"]);
     jj(ctx.repoPath, ["new"]);
 
-    await vscode.commands.executeCommand("badjuju.prev.open");
+    await run("badjuju.prev.open");
 
     await waitForRev("@-", changeA, "@ moved onto A");
     await waitForStatusEditor("prev.open");

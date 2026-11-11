@@ -4,6 +4,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import {
   quietPeriod,
+  run,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForDocText,
@@ -19,12 +20,12 @@ suite("E2E: refresh-on-mutation", () => {
   });
 
   test("open change-mode diff, then jj new — content refreshes with the snapshotted change", async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     await waitForActiveEditor(
       (u) => u.path.endsWith("/status.jujutsu"),
       "status",
     );
-    await vscode.commands.executeCommand("badjuju.diff.cursor");
+    await run("badjuju.diff.cursor");
     const { document } = await waitForVisibleEditor(
       (u) => u.scheme === "badjuju-diff" && u.path.startsWith("/change/"),
       "change-mode diff",
@@ -42,7 +43,7 @@ suite("E2E: refresh-on-mutation", () => {
     // `jj new` snapshots this file into the diffed change; the server then
     // sends workspace/textDocumentContent/refresh for the open diff.
     writeFileSync(join(ctx.repoPath, "added-later.txt"), "late\n");
-    await vscode.commands.executeCommand("badjuju.new.open");
+    await run("badjuju.new.open");
 
     await waitForDocText(
       document.uri,
@@ -52,12 +53,12 @@ suite("E2E: refresh-on-mutation", () => {
   });
 
   test("open commit-mode diff, then jj new — content does NOT change (pinned)", async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     await waitForActiveEditor(
       (u) => u.path.endsWith("/status.jujutsu"),
       "status",
     );
-    await vscode.commands.executeCommand("badjuju.diff.cursor.commit");
+    await run("badjuju.diff.cursor.commit");
     // Diff opens ViewColumn.Beside; use visible editors, not just active.
     const { document } = await waitForVisibleEditor(
       (u) => u.scheme === "badjuju-diff" && u.path.startsWith("/commit/"),
@@ -69,7 +70,7 @@ suite("E2E: refresh-on-mutation", () => {
       "commit diff content loaded",
     );
 
-    await vscode.commands.executeCommand("badjuju.new.open");
+    await run("badjuju.new.open");
     await waitForActiveEditor(
       (u) => u.path.endsWith("/status.jujutsu"),
       "status after new",

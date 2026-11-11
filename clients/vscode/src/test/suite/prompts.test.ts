@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import {
   jj,
   quietPeriod,
+  run,
   useIsolatedRepo,
   useWindowStubs,
   waitForActiveEditor,
@@ -18,7 +19,7 @@ suite("E2E: prompted commands", () => {
 
   test("badjuju.log.prompt: user-supplied revset is forwarded to server", async () => {
     stub({ showInputBox: async () => "@" });
-    await vscode.commands.executeCommand("badjuju.log.prompt");
+    await run("badjuju.log.prompt");
     const editor = await waitForActiveEditor(
       (u) => u.scheme === "badjuju-status" && u.path.endsWith("/log.jujutsu"),
       "log.jujutsu after log.prompt",
@@ -32,7 +33,7 @@ suite("E2E: prompted commands", () => {
 
   test("badjuju.log.prompt: cancellation does not open a log editor", async () => {
     stub({ showInputBox: async () => undefined });
-    await vscode.commands.executeCommand("badjuju.log.prompt");
+    await run("badjuju.log.prompt");
     await quietPeriod(1_000, "a log editor opening after a cancelled prompt");
     const activeUri = vscode.window.activeTextEditor?.document.uri;
     assert.ok(
@@ -56,7 +57,7 @@ suite("E2E: prompted commands", () => {
       showQuickPick: async () => ({ label: "create" }),
       showInputBox: async () => bookmarkName,
     });
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt");
+    await run("badjuju.bookmark.prompt");
     await waitForJj(
       ctx.repoPath,
       [
@@ -74,7 +75,7 @@ suite("E2E: prompted commands", () => {
     stub({ showQuickPick: async () => undefined });
     const atArgs = ["log", "-r@", "--no-graph", "-T", "change_id.short()"];
     const changeIdBefore = jj(ctx.repoPath, atArgs);
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt");
+    await run("badjuju.bookmark.prompt");
     await quietPeriod(500, "a mutation after a cancelled QuickPick");
     assert.strictEqual(
       jj(ctx.repoPath, atArgs),
@@ -92,7 +93,7 @@ suite("E2E: prompted commands", () => {
       showQuickPick: async () => ({ label: "delete" }),
       showInputBox: async () => bookmarkName,
     });
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt");
+    await run("badjuju.bookmark.prompt");
     await waitForJj(
       ctx.repoPath,
       ["bookmark", "list"],
