@@ -3302,28 +3302,38 @@ mod tests {
     }
 
     #[test]
-    fn run_push_with_no_remote_returns_status_uri() {
-        // jj git push with no remote is a no-op (exits 0); run_push should return status URI.
-        let dir = tempdir().unwrap();
-        let jj = init_repo(dir.path());
-        let uri = run_push(&jj, dir.path(), false).expect("run_push failed");
-        let content = std::fs::read_to_string(uri.strip_prefix("file://").unwrap()).unwrap();
-        assert!(
-            content.starts_with("@  :"),
-            "expected @   header on successful no-op push, got:\n{content}"
-        );
+    fn run_push_pushes_bookmark_and_returns_status_uri() {
+        use crate::jj::test_support::{init_repo_with_remote, local_main, remote_main};
+        for force_with_lease in [false, true] {
+            let dir = tempdir().unwrap();
+            let (work, remote) = init_repo_with_remote(dir.path());
+            let jj = Jj::new("jj", &work);
+            let uri = run_push(&jj, &work, force_with_lease).expect("run_push failed");
+            let content = std::fs::read_to_string(uri.strip_prefix("file://").unwrap()).unwrap();
+            assert!(
+                content.starts_with("@  :"),
+                "force_with_lease={force_with_lease}: expected plain status, got:\n{content}"
+            );
+            assert_eq!(
+                remote_main(&remote).as_deref(),
+                Some(local_main(&work).as_str()),
+                "force_with_lease={force_with_lease}: remote main not updated"
+            );
+        }
     }
 
     #[test]
-    fn run_push_with_force_flag_also_returns_status_uri() {
-        // force_with_lease=true still calls jj git push (jj has no --force-with-lease flag).
+    fn run_push_failure_reports_error_in_status() {
+        use crate::jj::test_support::{break_origin, init_repo_with_remote};
         let dir = tempdir().unwrap();
-        let jj = init_repo(dir.path());
-        let uri = run_push(&jj, dir.path(), true).expect("run_push with force_flag failed");
+        let (work, _remote) = init_repo_with_remote(dir.path());
+        break_origin(&work);
+        let jj = Jj::new("jj", &work);
+        let uri = run_push(&jj, &work, false).expect("run_push should produce a URI even on error");
         let content = std::fs::read_to_string(uri.strip_prefix("file://").unwrap()).unwrap();
         assert!(
-            content.starts_with("@  :"),
-            "expected @   header on push with force flag, got:\n{content}"
+            content.starts_with("MESSAGE: push failed:"),
+            "expected error MESSAGE prelude, got:\n{content}"
         );
     }
 

@@ -563,6 +563,90 @@ impl Jj {
     }
 }
 
+/// Repo fixtures shared by unit tests in several modules.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    fn run(cmd: &mut Command) {
+        let out = cmd.output().expect("failed to spawn");
+        assert!(
+            out.status.success(),
+            "{cmd:?} failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn jj_cmd(work: &Path, args: &[&str]) {
+        run(Command::new("jj")
+            .args(args)
+            .current_dir(work)
+            .env("JJ_USER", "Test User")
+            .env("JJ_EMAIL", "test@example.com"));
+    }
+
+    /// Create `<dir>/work` (a jj repo) whose `origin` remote is the bare git
+    /// repo `<dir>/remote.git`. `@-` holds one described commit with the
+    /// local bookmark `main`, tracked against `main@origin` so a plain
+    /// `jj git push` pushes it. Returns `(work, remote)`.
+    pub fn init_repo_with_remote(dir: &Path) -> (PathBuf, PathBuf) {
+        let remote = dir.join("remote.git");
+        let work = dir.join("work");
+        run(Command::new("git")
+            .args(["init", "--bare", "--quiet"])
+            .arg(&remote));
+        std::fs::create_dir(&work).unwrap();
+        jj_cmd(&work, &["git", "init"]);
+        jj_cmd(
+            &work,
+            &["git", "remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        std::fs::write(work.join("readme.txt"), "v1\n").unwrap();
+        jj_cmd(&work, &["commit", "-m", "first"]);
+        jj_cmd(&work, &["bookmark", "create", "main", "-r", "@-"]);
+        jj_cmd(&work, &["bookmark", "track", "main@origin"]);
+        (work, remote)
+    }
+
+    /// Point `origin` at a path that does not exist, so any push fails.
+    pub fn break_origin(work: &Path) {
+        jj_cmd(
+            work,
+            &[
+                "git",
+                "remote",
+                "set-url",
+                "origin",
+                "/nonexistent/remote.git",
+            ],
+        );
+    }
+
+    /// Commit id of `main` in the bare remote, or `None` if it has no `main`.
+    pub fn remote_main(remote: &Path) -> Option<String> {
+        let out = Command::new("git")
+            .arg("--git-dir")
+            .arg(remote)
+            .args(["rev-parse", "--verify", "--quiet", "refs/heads/main"])
+            .output()
+            .expect("git rev-parse failed to spawn");
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    /// Commit id of `main` in the local jj repo.
+    pub fn local_main(work: &Path) -> String {
+        let out = Command::new("jj")
+            .args(["log", "--no-graph", "-r", "main", "-T", "commit_id"])
+            .current_dir(work)
+            .output()
+            .expect("jj log failed to spawn");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,14 +868,27 @@ mod tests {
     }
 
     #[test]
-    fn git_push_with_no_remote_is_no_op() {
-        // jj git push with no remote configured exits 0 with "Nothing changed."
+    fn git_push_updates_tracked_bookmark_on_remote() {
         let dir = tempfile::tempdir().unwrap();
-        let jj = init_jj_repo(dir.path());
-        let result = jj.git_push();
+        let (work, remote) = test_support::init_repo_with_remote(dir.path());
+        let jj = Jj::new("jj", &work);
+        assert_eq!(test_support::remote_main(&remote), None);
+        jj.git_push().expect("push to local bare remote failed");
+        assert_eq!(
+            test_support::remote_main(&remote).as_deref(),
+            Some(test_support::local_main(&work).as_str())
+        );
+    }
+
+    #[test]
+    fn git_push_to_unreachable_remote_returns_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (work, _remote) = test_support::init_repo_with_remote(dir.path());
+        test_support::break_origin(&work);
+        let result = Jj::new("jj", &work).git_push();
         assert!(
-            result.is_ok(),
-            "expected no error for push with no remote: {result:?}"
+            matches!(result, Err(JjError::JjFailed { .. })),
+            "expected JjFailed pushing to a missing remote, got {result:?}"
         );
     }
 
