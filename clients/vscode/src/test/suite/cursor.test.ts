@@ -11,6 +11,7 @@ import * as vscode from "vscode";
 import {
   jj,
   placeCursorOn,
+  run,
   saveDescribeMessage,
   useIsolatedRepo,
   useWindowStubs,
@@ -68,7 +69,7 @@ const ROWS: Row[] = [
   {
     name: "badjuju.describe.open + save describes B",
     async run({ repoPath, chain }) {
-      await vscode.commands.executeCommand("badjuju.describe.open");
+      await run("badjuju.describe.open");
       await saveDescribeMessage("described via cursor");
       await waitForJj(
         repoPath,
@@ -81,21 +82,21 @@ const ROWS: Row[] = [
   {
     name: "badjuju.new.open creates a child of B",
     async run({ repoPath, chain }) {
-      await vscode.commands.executeCommand("badjuju.new.open");
+      await run("badjuju.new.open");
       await waitForRev(repoPath, "@-", chain.B, "new @ is a child of B");
     },
   },
   {
     name: "badjuju.edit.cursor edits B",
     async run({ repoPath, chain }) {
-      await vscode.commands.executeCommand("badjuju.edit.cursor");
+      await run("badjuju.edit.cursor");
       await waitForRev(repoPath, "@", chain.B, "@ is B");
     },
   },
   {
     name: "badjuju.abandon.cursor abandons B",
     async run({ repoPath, chain }) {
-      await vscode.commands.executeCommand("badjuju.abandon.cursor");
+      await run("badjuju.abandon.cursor");
       await waitForRev(
         repoPath,
         `${chain.C}-`,
@@ -119,7 +120,7 @@ const ROWS: Row[] = [
   {
     name: "badjuju.diff.cursor opens B's change diff",
     async run({ chain }) {
-      await vscode.commands.executeCommand("badjuju.diff.cursor");
+      await run("badjuju.diff.cursor");
       await waitForVisibleEditor(
         (u) => u.scheme === "badjuju-diff" && u.path === `/change/${chain.B}`,
         `badjuju-diff:///change/${chain.B}`,
@@ -130,7 +131,7 @@ const ROWS: Row[] = [
     name: "badjuju.diff.cursor.commit opens B's commit diff",
     async run({ repoPath, chain }) {
       const commitB = revOf(repoPath, chain.B, "commit_id");
-      await vscode.commands.executeCommand("badjuju.diff.cursor.commit");
+      await run("badjuju.diff.cursor.commit");
       await waitForVisibleEditor(
         (u) => u.scheme === "badjuju-diff" && u.path === `/commit/${commitB}`,
         `badjuju-diff:///commit/${commitB}`,
@@ -147,7 +148,7 @@ const ROWS: Row[] = [
           return undefined;
         },
       });
-      await vscode.commands.executeCommand("badjuju.squash.commit.cursor");
+      await run("badjuju.squash.commit.cursor");
       await waitFor(
         () =>
           messages.some((m) =>
@@ -161,12 +162,12 @@ const ROWS: Row[] = [
   {
     name: "badjuju.rebase.source.cursor makes B the rebase source",
     async run({ repoPath, chain, cursorOn }) {
-      await vscode.commands.executeCommand("badjuju.rebase.source.cursor", {
+      await run("badjuju.rebase.source.cursor", {
         mode: "source",
       });
       // Finish the rebase onto P so the effect is visible in jj.
       await cursorOn(chain.P);
-      await vscode.commands.executeCommand("badjuju.rebase.commit.cursor", {
+      await run("badjuju.rebase.commit.cursor", {
         insert: "onto",
       });
       await waitForRev(
@@ -183,11 +184,11 @@ const ROWS: Row[] = [
     async run({ repoPath, chain, cursorOn }) {
       // Source C (revisions mode), then insert it before the cursor commit B.
       await cursorOn(chain.C);
-      await vscode.commands.executeCommand("badjuju.rebase.source.cursor", {
+      await run("badjuju.rebase.source.cursor", {
         mode: "revisions",
       });
       await cursorOn(chain.B);
-      await vscode.commands.executeCommand("badjuju.rebase.commit.cursor", {
+      await run("badjuju.rebase.commit.cursor", {
         insert: "before",
       });
       await waitForRev(
@@ -206,7 +207,7 @@ const ROWS: Row[] = [
         showQuickPick: async () => ({ label: "create" }),
         showInputBox: async () => "cursor-bookmark",
       });
-      await vscode.commands.executeCommand("badjuju.bookmark.prompt");
+      await run("badjuju.bookmark.prompt");
       await waitForRev(
         repoPath,
         "cursor-bookmark",
@@ -237,7 +238,7 @@ suite(
       if (open) {
         await vscode.window.showTextDocument(open.document, open.viewColumn);
       } else {
-        await vscode.commands.executeCommand(`badjuju.${buffer}.open`);
+        await run(`badjuju.${buffer}.open`);
       }
       const editor = await waitForActiveEditor(
         (u) => u.path.endsWith(`/${buffer}.jujutsu`),

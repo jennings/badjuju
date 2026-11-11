@@ -66,6 +66,25 @@ export async function extensionReady(): Promise<void> {
   await api.ready;
 }
 
+/**
+ * Ids of every command tests ran through `run`. The coverage guard
+ * (suite/coverage.test.ts) compares it with the extension's client commands.
+ */
+export const commandsRun = new Set<string>();
+
+/**
+ * Run a VS Code command the way a keybinding or the palette would, and record
+ * it for the coverage guard. Use this, not `vscode.commands.executeCommand`,
+ * for every `badjuju.*` command a test exercises.
+ */
+export function run<T = unknown>(
+  command: string,
+  ...args: unknown[]
+): Thenable<T> {
+  commandsRun.add(command);
+  return vscode.commands.executeCommand<T>(command, ...args);
+}
+
 /** Id of the repo's current jj operation (jj snapshots the working copy first). */
 export function currentOperation(repoPath: string): string {
   return jj(repoPath, ["op", "log", "-n1", "--no-graph", "-T", "id"]);

@@ -1,6 +1,5 @@
 import * as assert from "node:assert";
-import * as vscode from "vscode";
-import { jj, useIsolatedRepo, useWindowStubs } from "../fixtures";
+import { jj, run, useIsolatedRepo, useWindowStubs } from "../fixtures";
 
 // The magit/vim `b c`, `b m`, `b d`, `b t`, `b f` chord keybindings (see
 // server/src/keymap.rs and the keymap drift check) invoke
@@ -26,7 +25,7 @@ suite("E2E: bookmark sub-action chords", () => {
   test("{subAction: 'create'} skips the QuickPick and creates the bookmark", async () => {
     const name = "e2e-chord-create";
     stub({ showInputBox: async () => name });
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt", {
+    await run("badjuju.bookmark.prompt", {
       subAction: "create",
     });
     assert.strictEqual(quickPickCalls, 0, "QuickPick must be skipped");
@@ -41,7 +40,7 @@ suite("E2E: bookmark sub-action chords", () => {
     const name = "e2e-chord-delete";
     jj(ctx.repoPath, ["bookmark", "create", name, "-r@"]);
     stub({ showInputBox: async () => name });
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt", "delete");
+    await run("badjuju.bookmark.prompt", "delete");
     assert.strictEqual(quickPickCalls, 0, "QuickPick must be skipped");
     const bookmarks = jj(ctx.repoPath, ["bookmark", "list"]);
     assert.ok(
@@ -60,7 +59,7 @@ suite("E2E: bookmark sub-action chords", () => {
       },
       showInformationMessage: async () => undefined,
     });
-    await vscode.commands.executeCommand("badjuju.bookmark.prompt", {
+    await run("badjuju.bookmark.prompt", {
       subAction: "bogus",
     });
     assert.strictEqual(quickPickCalls, 0, "QuickPick must be skipped");

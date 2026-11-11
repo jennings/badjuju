@@ -232,6 +232,8 @@ The suite runs against the VS Code version pinned as `VSCODE_VERSION` in `.vscod
 
 E2E suites share one jj repo (created by `.vscode-test.mjs`). Start every suite with `useIsolatedRepo()` from `src/test/fixtures.ts`: it waits for the language server, closes editors before each test, and `jj op restore`s the repo after each test and after the suite, so tests can't depend on each other's leftovers. Don't sleep for a fixed time to let something happen. Wait for the effect with `waitFor`, `waitForActiveEditor`, `waitForDocText`, or `waitForJj`, which fail with a message naming what they waited for. `quietPeriod` is only for asserting that something does *not* happen. Stub prompts with `useWindowStubs()`.
 
+Run commands under test with `run(id, ...args)` from the fixtures, not `vscode.commands.executeCommand`. `run` records the id, and a root-level hook in `src/test/suite/coverage.test.ts` fails a full run if any client command (everything in `contributes.commands`, plus `badjuju.client.bookmarkPrompt`) was never run and isn't listed in `src/test/uncovered-commands.ts`. It also fails if a listed command now has a test, so that list only shrinks. Runs filtered with `--grep` skip the check.
+
 ## Building
 
 `redo clients/vscode/all` builds the extension with the server binary for the host platform.

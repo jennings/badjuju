@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import {
   jj,
   placeCursorOn,
+  run,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForDocText,
@@ -19,7 +20,7 @@ suite("E2E: client-only branching logic", () => {
   });
 
   test("badjuju.refresh.open from the status buffer shows the current repo state", async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     const { document } = await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
@@ -30,7 +31,7 @@ suite("E2E: client-only branching logic", () => {
 
     // The active editor is a badjuju-status: URI; refresh.open must send the
     // file:// form the server can resolve.
-    await vscode.commands.executeCommand("badjuju.refresh.open");
+    await run("badjuju.refresh.open");
 
     await waitForDocText(
       document.uri,
@@ -51,7 +52,7 @@ suite("E2E: client-only branching logic", () => {
     // Leave the target as a mutable sibling of @ so the default log shows it.
     jj(ctx.repoPath, ["new", "@-"]);
 
-    await vscode.commands.executeCommand("badjuju.log.open");
+    await run("badjuju.log.open");
     const logEditor = await waitForActiveEditor(
       (u) => u.path.endsWith("/log.jujutsu"),
       "log",
@@ -63,7 +64,7 @@ suite("E2E: client-only branching logic", () => {
     );
     placeCursorOn(logEditor, target);
 
-    await vscode.commands.executeCommand("badjuju.abandon.cursor");
+    await run("badjuju.abandon.cursor");
 
     await waitForJj(
       ctx.repoPath,
@@ -79,7 +80,7 @@ suite("E2E: client-only branching logic", () => {
   });
 
   test("badjuju.log.applyShortcut applies the JJ: shortcut under the cursor and keeps the cursor in range", async () => {
-    await vscode.commands.executeCommand("badjuju.log.open");
+    await run("badjuju.log.open");
     const logEditor = await waitForActiveEditor(
       (u) => u.path.endsWith("/log.jujutsu"),
       "log",
@@ -96,7 +97,7 @@ suite("E2E: client-only branching logic", () => {
     );
     placeCursorOn(logEditor, "JJ: Stack:");
 
-    await vscode.commands.executeCommand("badjuju.log.applyShortcut");
+    await run("badjuju.log.applyShortcut");
 
     await waitForDocText(
       logEditor.document.uri,

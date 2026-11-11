@@ -1,7 +1,7 @@
 import * as assert from "node:assert";
-import * as vscode from "vscode";
 import {
   jj,
+  run,
   saveDescribeMessage,
   useIsolatedRepo,
   waitForActiveEditor,
@@ -13,7 +13,7 @@ suite("E2E: describe save flow", () => {
   const ctx = useIsolatedRepo();
 
   test("badjuju.describe.open opens a file:// URI", async () => {
-    await vscode.commands.executeCommand("badjuju.describe.open");
+    await run("badjuju.describe.open");
     const editor = await waitForActiveEditor(
       (u) => u.path.endsWith("/describe.jujutsu"),
       "describe.jujutsu",
@@ -27,7 +27,7 @@ suite("E2E: describe save flow", () => {
 
   test("editing and saving describe.jujutsu updates the commit description", async () => {
     const message = `Test description ${Date.now()}`;
-    await vscode.commands.executeCommand("badjuju.describe.open");
+    await run("badjuju.describe.open");
     await saveDescribeMessage(message);
     await waitForJj(
       ctx.repoPath,
@@ -38,7 +38,7 @@ suite("E2E: describe save flow", () => {
   });
 
   test("saving describe.jujutsu refreshes an already-open status buffer", async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     const { document: status } = await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
@@ -50,7 +50,7 @@ suite("E2E: describe save flow", () => {
       "precondition: status lacks the new message",
     );
 
-    await vscode.commands.executeCommand("badjuju.describe.open");
+    await run("badjuju.describe.open");
     await saveDescribeMessage(message);
 
     // No status.open here: the open buffer must update by itself.
@@ -62,7 +62,7 @@ suite("E2E: describe save flow", () => {
   });
 
   test("an external jj change refreshes an already-open status buffer", async () => {
-    await vscode.commands.executeCommand("badjuju.status.open");
+    await run("badjuju.status.open");
     const { document: status } = await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
