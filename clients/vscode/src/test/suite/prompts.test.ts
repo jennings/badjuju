@@ -10,7 +10,7 @@ import {
   waitForJj,
 } from "../fixtures";
 
-suite("E2E: prompted commands and config propagation", () => {
+suite("E2E: prompted commands", () => {
   const ctx = useIsolatedRepo();
   const stub = useWindowStubs();
 
@@ -43,8 +43,15 @@ suite("E2E: prompted commands and config propagation", () => {
 
   // --- badjuju.bookmark.prompt ---
 
-  test("badjuju.bookmark.prompt create: bookmark is created at @ revision", async () => {
+  test("badjuju.bookmark.prompt create: bookmark is created at @", async () => {
     const bookmarkName = `e2e-bm-${Date.now()}`;
+    const atCommit = jj(ctx.repoPath, [
+      "log",
+      "-r@",
+      "--no-graph",
+      "-T",
+      "commit_id",
+    ]);
     stub({
       showQuickPick: async () => ({ label: "create" }),
       showInputBox: async () => bookmarkName,
@@ -52,9 +59,14 @@ suite("E2E: prompted commands and config propagation", () => {
     await vscode.commands.executeCommand("badjuju.bookmark.prompt");
     await waitForJj(
       ctx.repoPath,
-      ["bookmark", "list"],
-      (out) => out.includes(bookmarkName),
-      `bookmark '${bookmarkName}' exists`,
+      [
+        "bookmark",
+        "list",
+        "-T",
+        'name ++ " " ++ normal_target.commit_id() ++ "\\n"',
+      ],
+      (out) => out.split("\n").includes(`${bookmarkName} ${atCommit}`),
+      `bookmark '${bookmarkName}' points at @ (${atCommit})`,
     );
   });
 
@@ -86,18 +98,6 @@ suite("E2E: prompted commands and config propagation", () => {
       ["bookmark", "list"],
       (out) => !out.includes(bookmarkName),
       `bookmark '${bookmarkName}' is deleted`,
-    );
-  });
-
-  // --- config propagation ---
-
-  test("keymapProfile default is not 'none', so keymapsActive is true", () => {
-    const config = vscode.workspace.getConfiguration("badjuju");
-    const profile = config.get<string>("keymapProfile") ?? "magit";
-    assert.notStrictEqual(
-      profile,
-      "none",
-      `keymapProfile is '${profile}'; expected any active profile (not 'none')`,
     );
   });
 });

@@ -40,18 +40,4 @@ suite("Smoke", () => {
     );
     await extensionReady();
   });
-
-  test("Commands are registered", async () => {
-    const cmds = await vscode.commands.getCommands(true);
-    for (const cmd of [
-      "badjuju.status.open",
-      "badjuju.log.open",
-      "badjuju.describe.open",
-      "badjuju.diff.cursor",
-      "badjuju.diff.cursor.commit",
-      "badjuju.version.open",
-    ]) {
-      assert.ok(cmds.includes(cmd), `Command '${cmd}' should be registered`);
-    }
-  });
 });

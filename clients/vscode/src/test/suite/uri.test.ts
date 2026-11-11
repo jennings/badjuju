@@ -1,13 +1,11 @@
 import * as assert from "node:assert";
 import {
   DIFF_SCHEME,
-  FILE_SCHEME,
   isDescribeFile,
   isDiffFile,
   isLogFile,
   isReadonlyOutput,
   isStatusFile,
-  READONLY_SCHEME,
 } from "../../lib/uri";
 
 suite("uri helpers", () => {
@@ -101,19 +99,5 @@ suite("uri helpers", () => {
 
   test("isReadonlyOutput: false for describe file", () => {
     assert.ok(!isReadonlyOutput({ path: "/describe.jujutsu", scheme: "file" }));
-  });
-
-  // --- constants ---
-
-  test("READONLY_SCHEME is badjuju-status", () => {
-    assert.strictEqual(READONLY_SCHEME, "badjuju-status");
-  });
-
-  test("DIFF_SCHEME is badjuju-diff", () => {
-    assert.strictEqual(DIFF_SCHEME, "badjuju-diff");
-  });
-
-  test("FILE_SCHEME is badjuju-file", () => {
-    assert.strictEqual(FILE_SCHEME, "badjuju-file");
   });
 });

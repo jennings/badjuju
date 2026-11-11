@@ -1,4 +1,3 @@
-import * as assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -17,70 +16,75 @@ suite("E2E: mutating commands", () => {
     writeFileSync(join(ctx.repoPath, "mutate-test.txt"), "hello\n");
   });
 
-  const atChangeId = () =>
-    jj(ctx.repoPath, ["log", "-r@", "--no-graph", "-T", "change_id.short()"]);
+  const changeIdOf = (rev: string) =>
+    jj(ctx.repoPath, [
+      "log",
+      "-r",
+      rev,
+      "--no-graph",
+      "-T",
+      "change_id.short()",
+    ]);
 
-  async function waitForStatusEditor(label: string) {
-    const editor = await waitForActiveEditor(
-      (u) => u.path.endsWith("/status.jujutsu"),
+  /** Wait until `rev` resolves to `expected` (a change id). */
+  const waitForRev = (rev: string, expected: string, what: string) =>
+    waitForJj(
+      ctx.repoPath,
+      ["log", "-r", rev, "--no-graph", "-T", "change_id.short()"],
+      (id) => id === expected,
+      what,
+    );
+
+  const waitForStatusEditor = (label: string) =>
+    waitForActiveEditor(
+      (u) =>
+        u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
       `${label}: status.jujutsu`,
     );
-    assert.strictEqual(
-      editor.document.uri.scheme,
-      "badjuju-status",
-      `${label}: expected badjuju-status scheme`,
-    );
-  }
 
-  test("badjuju.new.open opens status after creating a new commit", async () => {
-    const changeIdBefore = atChangeId();
+  test("badjuju.new.open creates a child of @ and opens status", async () => {
+    const before = changeIdOf("@");
 
     await vscode.commands.executeCommand("badjuju.new.open");
-    await waitForStatusEditor("new.open");
 
-    await waitForJj(
-      ctx.repoPath,
-      ["log", "-r@", "--no-graph", "-T", "change_id.short()"],
-      (id) => id !== changeIdBefore,
-      "jj new produces a new @",
-    );
+    await waitForRev("@-", before, "new @ is a child of the old @");
+    await waitForStatusEditor("new.open");
   });
 
   test("badjuju.undo.open reverses the last operation and opens status", async () => {
-    // First create a new commit so there is something to undo.
+    const original = changeIdOf("@");
     jj(ctx.repoPath, ["new", "-m", "temp commit for undo test"]);
-    const changeIdBefore = atChangeId();
 
     await vscode.commands.executeCommand("badjuju.undo.open");
-    await waitForStatusEditor("undo.open");
 
-    await waitForJj(
-      ctx.repoPath,
-      ["log", "-r@", "--no-graph", "-T", "change_id.short()"],
-      (id) => id !== changeIdBefore,
-      "jj undo restores the previous @",
-    );
+    await waitForRev("@", original, "undo restores the previous @");
+    await waitForStatusEditor("undo.open");
   });
 
-  test("badjuju.next.open moves working copy forward", async () => {
-    // Create a commit chain: root → A → B (@ = B), then move @ back to A.
+  test("badjuju.next.open moves the working copy onto the child", async () => {
+    // A → B, with @ a new empty commit on A. `next` moves @ onto B.
     jj(ctx.repoPath, ["new", "-m", "commit A"]);
-    const changeA = atChangeId();
+    const changeA = changeIdOf("@");
     jj(ctx.repoPath, ["new", "-m", "commit B"]);
-    jj(ctx.repoPath, ["edit", "-r", changeA]);
+    const changeB = changeIdOf("@");
+    jj(ctx.repoPath, ["new", changeA]);
 
-    await vscode.commands.executeCommand("badjuju.status.open");
-    await waitForStatusEditor("status.open");
     await vscode.commands.executeCommand("badjuju.next.open");
+
+    await waitForRev("@-", changeB, "@ moved onto B");
     await waitForStatusEditor("next.open");
   });
 
-  test("badjuju.prev.open moves working copy backward", async () => {
-    jj(ctx.repoPath, ["new", "-m", "commit A for prev test"]);
+  test("badjuju.prev.open moves the working copy onto the grandparent", async () => {
+    // A → B, with @ a new empty commit on B. `prev` moves @ onto A.
+    jj(ctx.repoPath, ["new", "-m", "commit A"]);
+    const changeA = changeIdOf("@");
+    jj(ctx.repoPath, ["new", "-m", "commit B"]);
+    jj(ctx.repoPath, ["new"]);
 
-    await vscode.commands.executeCommand("badjuju.status.open");
-    await waitForStatusEditor("status.open");
     await vscode.commands.executeCommand("badjuju.prev.open");
+
+    await waitForRev("@-", changeA, "@ moved onto A");
     await waitForStatusEditor("prev.open");
   });
 });
