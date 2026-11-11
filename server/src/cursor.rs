@@ -168,7 +168,11 @@ fn revision_at_line_status(content: &str, line: usize) -> String {
             return change_id.to_string();
         }
         if text.starts_with("WORKING COPY CHANGES (") {
-            return "@".to_string();
+            // Use the id the buffer shows, not the symbol `@`: if this render
+            // is a moment stale, `@` has moved and would hit another commit.
+            return parse_working_copy_changes_header(text)
+                .unwrap_or("@")
+                .to_string();
         }
         if let Some(parent_id) = parse_parent_changes_header(text) {
             return parent_id.to_string();
@@ -837,7 +841,17 @@ fn strip_rename_arrow(path: &str) -> String {
 /// Parse the `PARENT CHANGES (<id>):` section header line and return the
 /// change-id inside the parentheses.
 fn parse_parent_changes_header(line: &str) -> Option<&str> {
-    let after = line.strip_prefix("PARENT CHANGES (")?;
+    parse_section_header_id(line, "PARENT CHANGES (")
+}
+
+/// Parse the `WORKING COPY CHANGES (<id>):` section header line and return the
+/// change-id inside the parentheses.
+fn parse_working_copy_changes_header(line: &str) -> Option<&str> {
+    parse_section_header_id(line, "WORKING COPY CHANGES (")
+}
+
+fn parse_section_header_id<'a>(line: &'a str, prefix: &str) -> Option<&'a str> {
+    let after = line.strip_prefix(prefix)?;
     let end = after.find("):")?;
     let id = &after[..end];
     if id.is_empty() { None } else { Some(id) }
@@ -1351,22 +1365,24 @@ mod tests {
     }
 
     #[test]
-    fn revision_at_line_working_copy_section_returns_at() {
+    fn revision_at_line_working_copy_section_returns_shown_change_id() {
+        // The shown id, not `@`: a stale render must not act on whatever `@`
+        // has become since (#112).
         let s = status_with_changes();
         // Line 3 = section header
         assert_eq!(
             revision_at_line(&s, 3, BufferKind::Status).as_deref(),
-            Some("@")
+            Some("yyzmyynq")
         );
         // Line 4 = foo.txt
         assert_eq!(
             revision_at_line(&s, 4, BufferKind::Status).as_deref(),
-            Some("@")
+            Some("yyzmyynq")
         );
         // Line 5 = bar.txt
         assert_eq!(
             revision_at_line(&s, 5, BufferKind::Status).as_deref(),
-            Some("@")
+            Some("yyzmyynq")
         );
     }
 
@@ -1761,7 +1777,7 @@ mod tests {
         // Line 4 = "src/main.rs"
         let t = file_target_at_line(&s, 4, BufferKind::Status).unwrap();
         assert_eq!(t.path, "src/main.rs");
-        assert_eq!(t.revision, "@");
+        assert_eq!(t.revision, "yyzmyynq");
         assert_eq!(t.line_in_file, None);
         assert!(!t.on_minus_line);
     }
@@ -1772,7 +1788,7 @@ mod tests {
         // Line 5 = "@@ -1,3 +5,3 @@"
         let t = file_target_at_line(&s, 5, BufferKind::Status).unwrap();
         assert_eq!(t.path, "src/main.rs");
-        assert_eq!(t.revision, "@");
+        assert_eq!(t.revision, "yyzmyynq");
         assert_eq!(t.line_in_file, Some(5));
         assert!(!t.on_minus_line);
     }
