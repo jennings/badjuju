@@ -5,10 +5,6 @@
  * shrink. Remove an entry in the same change that adds its test.
  */
 export const UNCOVERED_COMMANDS: readonly string[] = [
-  // Remotes — #103
-  "badjuju.fetch.run",
-  "badjuju.push.forceWithLease",
-  "badjuju.push.normal",
   // Everything else — #104
   "badjuju.client.bookmarkPrompt",
   "badjuju.describe.finalize",
