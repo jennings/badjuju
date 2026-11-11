@@ -23,7 +23,7 @@ Bad Juju runs `jj abandon <rev>` and refreshes the buffer. With no
 cursor on a commit row, `a` defaults to the working copy.
 
 > **Heads up:** Jujutsu's `op log` makes this reversible. If you
-> abandoned the wrong thing, press `u` (or `U` in Emacs) to invoke
+> abandoned the wrong thing, press `U` (`UU` in the vim profile) to invoke
 > `jj undo`.
 
 ## Rewording a commit (describe)
@@ -36,11 +36,11 @@ wrong issue number — you want to **describe** it.
 
 Bad Juju opens `describe.jujutsu` populated with the existing message.
 Lines beginning with `JJ:` are comments that get stripped on save.
-Save and close (`<C-c><C-c>`, `Ctrl+Enter`, or `C-c C-c` depending on
+Save and close (`<C-c><C-c>`, `Ctrl+C Ctrl+C`, or `C-c C-c` depending on
 the editor) to apply.
 
 If you change your mind, abort instead of saving (`<C-c><C-k>`,
-`Escape Escape`, or `C-c C-k`).
+`Ctrl+C Ctrl+K`, or `C-c C-k`).
 
 ## Squashing a single file into the parent
 
@@ -50,14 +50,14 @@ changes from `@` (the working copy) into the parent commit.
 
 1. Open the status buffer.
 2. Place the cursor on the file in the **WORKING COPY CHANGES** list.
-3. Press `s`.
+3. Press `S` (`SS` in the vim profile).
 
 The file disappears from `@`'s changes and lands in the parent. If
 the working copy ends up empty, you can keep working on the same
 commit or move on with `n` (new).
 
-Need to pull a file *back out* of the parent? Press `U` (or `Ctrl+K U`
-in VS Code if `U` is shadowed by another keymap) — that's `unsquash`.
+Need to pull a file *back out* of the parent? Press `u` in the magit
+profile (`uu` in the vim profile) — that's `unsquash`.
 
 > **Multiple parents?** If the working copy is a merge commit, Bad
 > Juju will pick the parent that already touches the file. If the file
@@ -129,16 +129,18 @@ with everything still in REMAINING — nothing gets moved).
 
 ## Rebasing onto a different destination
 
-To move a commit (and its descendants) onto a new parent, press `r`
-with the cursor on the commit you want to rebase. The client prompts
-for a destination revset; on submit, Bad Juju runs `jj rebase -r <src>
--d <dest>`.
+To move a commit (and its descendants) onto a new parent, rebase in two
+steps with the cursor on the relevant commit. First press `r s` (or
+`r r` / `r b`) on the source commit to mark it as `--source` (or
+`--revisions` / `--branch`). Then move to the destination and press
+`r o` (onto), `r A` (insert after) or `r B` (insert before). The vim
+profile uses `r r s` … `r r B`. Press `x` to cancel a pending rebase.
 
 ## Managing bookmarks
 
-Press `b` to open the bookmark manager. It's a single popup/picker
-that handles create, move, delete, track, and forget operations — the
-same five things `jj bookmark` does, just from inside your editor.
+Press `b` followed by `c` (create), `m` (move), `d` (delete), `t`
+(track) or `f` (forget) to run the matching `jj bookmark` operation on
+the commit at the cursor. The vim profile uses `b b c` … `b b f`.
 
 ## Undoing the last operation
 
@@ -147,7 +149,7 @@ makes mistakes cheap. To undo whatever you just did:
 
 | Client | Key |
 | ------ | --- |
-| Neovim, VS Code (magit) | `u` |
+| Neovim, VS Code (magit) | `U` |
 | Emacs | `U` |
 | Helix | code action via shell `jj undo` |
 

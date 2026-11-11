@@ -29,7 +29,7 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type `jj` to find 
 | `badjuju.unsquash.file`         | jj: Unsquash file at cursor from parent into child     | Pull the file under the cursor back from its parent             |
 | `badjuju.toggleStat.open`       | jj: Toggle --stat on the status window's stack log     | Toggle file-count summary in the STACK section                  |
 | `badjuju.rebase.prompt`         | jj: Rebase to destination                              | Prompt for a destination and rebase the commit under the cursor |
-| `badjuju.bookmark.prompt`       | jj: Bookmark (create / move / delete / track / forget) | Interactive bookmark manager                                    |
+| `badjuju.bookmark.prompt`       | jj: Bookmark (create / move / delete / track / forget) | Interactive bookmark manager; pass `"create"`/`"move"`/`"delete"`/`"track"`/`"forget"` (or `{"subAction": ...}`) to skip the picker |
 | `badjuju.log.applyShortcut`     | jj: Apply revset shortcut under cursor                 | Follow a revset shortcut link in the log buffer                 |
 | `badjuju.help.open`             | jj: Show hotkey help                                   | Show the key binding cheat sheet for the current buffer         |
 | `badjuju.version.open`          | jj: Show version                                       | Display the server and jj versions                              |
@@ -39,127 +39,152 @@ Open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and type `jj` to find 
 
 Bad Juju ships two built-in keymap profiles, controlled by the `badjuju.keymapProfile` setting. The **`magit` profile is the default**.
 
-### `magit` profile (default) — single-key bindings
+These bindings are exactly what the in-buffer `?` help lists. They are defined in `server/src/keymap.rs`, the source of truth shared by every client; `contributes.keybindings` in this extension's `package.json` must match it. A test in `keymap.rs` (run by `redo server/check` and `redo server/test`) fails when the two disagree.
+
+Keys are listed as typed: `S` means Shift+S, and `r s` means press `r`, then `s`.
+
+### `magit` profile (default) — single-key bindings and short chords
 
 Inspired by Magit/Lazygit conventions.
 
 #### `status.jujutsu`
 
-| Key             | Action                                             |
-| --------------- | -------------------------------------------------- |
-| `R`             | Refresh                                            |
-| `n`             | New commit                                         |
-| `L`             | Open log                                           |
-| `Ctrl+N`        | Move forward (`jj next`)                           |
-| `Ctrl+P`        | Move back (`jj prev`)                              |
-| `Ctrl+Shift+N`  | Edit next change in place                          |
-| `Ctrl+Shift+P`  | Edit previous change in place                      |
-| `f`             | Git fetch                                          |
-| `p`             | Git push                                           |
-| `P`             | Git push --force-with-lease                        |
-| `e`             | Edit commit at cursor (move @)                     |
-| `b`             | Bookmark (create / move / delete / track / forget) |
-| `r`             | Rebase commit at cursor to destination             |
-| `d`             | Describe commit at cursor                          |
-| `D`             | Diff commit at cursor                              |
-| `s`             | Squash file at cursor into parent                  |
-| `u`             | Undo                                               |
-| `U`, `Ctrl+K U` | Unsquash file at cursor from parent into child     |
-| `a`             | Abandon commit at cursor                           |
-| `=`             | Toggle --stat in STACK section                     |
-| `q`             | Close window                                       |
-| `?`             | Show key binding help                              |
+| Key                                   | Action                                                       |
+| ------------------------------------- | ------------------------------------------------------------ |
+| `R`                                   | Refresh                                                      |
+| `n`                                   | New commit                                                   |
+| `L`                                   | Open log                                                     |
+| `f` / `p` / `P`                       | Git fetch / push / push --force-with-lease                   |
+| `e`                                   | Edit commit at cursor (move @)                               |
+| `b c` / `b m` / `b d` / `b t` / `b f` | Bookmark: create / move / delete / track / forget            |
+| `r s` / `r r` / `r b`                 | Mark rebase source (`--source` / `--revisions` / `--branch`) |
+| `r o` / `r A` / `r B`                 | Execute rebase (onto / insert-after / insert-before)         |
+| `d`                                   | Diff change at cursor (updates on amend)                     |
+| `D`                                   | Diff commit at cursor (pinned)                               |
+| `=`                                   | Diff change at cursor (alias for `d`)                        |
+| `c w`                                 | Reword (describe) commit at cursor                           |
+| `c n`                                 | New child commit                                             |
+| `s`                                   | Select squash source or destination (two-step)               |
+| `S`                                   | Squash file at cursor into parent                            |
+| `x`                                   | Cancel pending operation (squash or rebase)                  |
+| `u`                                   | Unsquash file at cursor from parent into child               |
+| `U`                                   | Undo                                                         |
+| `a`                                   | Abandon commit at cursor                                     |
+| `Enter`                               | Go to definition                                             |
+| `Tab`                                 | Toggle fold                                                  |
+| `q`                                   | Close window                                                 |
+| `?`                                   | Show key binding help                                        |
+
+`l f` (log for file at cursor) is listed by `?` help but not bound in VS Code yet (tracked in [#68](https://github.com/jennings/badjuju/issues/68)).
 
 #### `log.jujutsu`
 
-| Key             | Action                                             |
-| --------------- | -------------------------------------------------- |
-| `R`             | Refresh                                            |
-| `n`             | New commit                                         |
-| `L`             | Open log                                           |
-| `Ctrl+N`        | Move forward (`jj next`)                           |
-| `Ctrl+P`        | Move back (`jj prev`)                              |
-| `Ctrl+Shift+N`  | Edit next change in place                          |
-| `Ctrl+Shift+P`  | Edit previous change in place                      |
-| `f`             | Git fetch                                          |
-| `p`             | Git push                                           |
-| `P`             | Git push --force-with-lease                        |
-| `e`             | Edit commit at cursor (move @)                     |
-| `b`             | Bookmark (create / move / delete / track / forget) |
-| `r`             | Rebase commit at cursor to destination             |
-| `d`             | Describe commit at cursor                          |
-| `D`             | Diff commit at cursor                              |
-| `s`             | Squash file at cursor into parent                  |
-| `u`             | Undo                                               |
-| `U`, `Ctrl+K U` | Unsquash file at cursor from parent into child     |
-| `a`             | Abandon commit at cursor                           |
-| `=`             | Toggle --stat in STACK section                     |
-| `q`             | Close window                                       |
-| `?`             | Show key binding help                              |
+| Key                                   | Action                                                            |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| `R`                                   | Refresh                                                           |
+| `e`                                   | Edit commit at cursor (move @)                                    |
+| `b c` / `b m` / `b d` / `b t` / `b f` | Bookmark: create / move / delete / track / forget                 |
+| `r s` / `r r` / `r b`                 | Mark rebase source (`--source` / `--revisions` / `--branch`)      |
+| `r o` / `r A` / `r B`                 | Execute rebase (onto / insert-after / insert-before)              |
+| `d` / `D` / `=`                       | Diff change / diff commit (pinned) / diff change (alias for `d`)  |
+| `c w` / `c n`                         | Reword commit at cursor / new child commit                        |
+| `s`                                   | Select squash source or destination (two-step)                    |
+| `x`                                   | Cancel pending operation (squash or rebase)                       |
+| `U`                                   | Undo                                                              |
+| `a`                                   | Abandon commit at cursor                                          |
+| `Enter`                               | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `q`                                   | Close window                                                      |
+| `?`                                   | Show key binding help                                             |
 
 #### `diff.jujutsu`
 
-| Key      | Action                |
-| -------- | --------------------- |
-| `R`      | Refresh               |
-| `q`      | Close window          |
-| `?`      | Show key binding help |
+| Key     | Action                |
+| ------- | --------------------- |
+| `R`     | Refresh               |
+| `Enter` | Go to definition      |
+| `q`     | Close window          |
+| `?`     | Show key binding help |
+
+#### Squash window (`.jj/badjuju/squash/*.jujutsu`)
+
+| Key   | Action                                            |
+| ----- | ------------------------------------------------- |
+| `s`   | Toggle hunk / file between SELECTED and REMAINING |
+| `e`   | Edit hunk before squashing                        |
+| `a`   | Select all changes                                |
+| `A`   | Deselect all changes                              |
+| `u`   | Undo                                              |
+| `Tab` | Toggle fold                                       |
+| `q`   | Close window                                      |
 
 #### `describe.jujutsu`
 
 | Key             | Action                           |
 | --------------- | -------------------------------- |
-| `Ctrl+Enter`    | Finalize commit (save and close) |
-| `Escape Escape` | Abort (close without saving)     |
+| `Ctrl+C Ctrl+C` | Finalize commit (save and close) |
+| `Ctrl+C Ctrl+K` | Abort (close without saving)     |
 | `?`             | Show key binding help            |
 
 ---
 
 ### `vim` profile — two-letter verb chords
 
-Inspired by Fugitive-style bindings. Most actions use doubled letters (`nn`, `dd`, etc.) to keep single keys free for text navigation. A few unambiguous actions keep single keys.
+Inspired by Fugitive-style bindings. Most actions use doubled letters (`n n`, `d d`, etc.) to keep single keys free for text navigation; chorded sub-actions follow the doubled prefix (`b b c`, `r r s`).
 
 #### `status.jujutsu`
 
-| Key      | Action                                         |
-| -------- | ---------------------------------------------- |
-| `R`      | Refresh                                        |
-| `nn`     | New commit                                     |
-| `ll`     | Open log                                       |
-| `ff`     | Git fetch                                      |
-| `pp`     | Git push                                       |
-| `PP`     | Git push --force-with-lease                    |
-| `ee`     | Edit commit at cursor (move @)                 |
-| `bb`     | Bookmark                                       |
-| `rr`     | Rebase commit at cursor to destination         |
-| `dd`     | Describe commit at cursor                      |
-| `D`      | Diff commit at cursor                          |
-| `ss`     | Squash file at cursor into parent              |
-| `uu`     | Undo                                           |
-| `UU`     | Unsquash file at cursor from parent into child |
-| `aa`     | Abandon commit at cursor                       |
-| `=`      | Toggle --stat in STACK section                 |
-| `q`      | Close window                                   |
-| `?`      | Show key binding help                          |
+| Key                                             | Action                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| `R`                                             | Refresh                                                      |
+| `n n`                                           | New commit                                                   |
+| `l l`                                           | Open log                                                     |
+| `f f` / `p p` / `P P`                           | Git fetch / push / push --force-with-lease                   |
+| `e e`                                           | Edit commit at cursor (move @)                               |
+| `b b c` / `b b m` / `b b d` / `b b t` / `b b f` | Bookmark: create / move / delete / track / forget            |
+| `r r s` / `r r r` / `r r b`                     | Mark rebase source (`--source` / `--revisions` / `--branch`) |
+| `r r o` / `r r A` / `r r B`                     | Execute rebase (onto / insert-after / insert-before)         |
+| `d d`                                           | Describe commit at cursor                                    |
+| `c w` / `c n`                                   | Reword commit at cursor / new child commit                   |
+| `D`                                             | Diff commit at cursor (pinned)                               |
+| `=`                                             | Diff change at cursor                                        |
+| `s s`                                           | Select squash source or destination (two-step)               |
+| `S S`                                           | Squash file at cursor into parent                            |
+| `x`                                             | Cancel pending operation (squash or rebase)                  |
+| `u u`                                           | Unsquash file at cursor from parent into child               |
+| `U U`                                           | Undo                                                         |
+| `a a`                                           | Abandon commit at cursor                                     |
+| `Enter`                                         | Go to definition                                             |
+| `Tab`                                           | Toggle fold (Normal mode)                                    |
+| `q`                                             | Close window                                                 |
+| `?`                                             | Show key binding help                                        |
+
+Two entries in the `?` help are not bound in VS Code: `l f` (log for file at cursor, tracked in [#68](https://github.com/jennings/badjuju/issues/68)) and the single `d` (diff change at cursor). VS Code fires a bound single key immediately, so binding `d` would make the `d d` chord unreachable; use `=` (or `D` for the pinned commit diff) instead.
 
 #### `log.jujutsu`
 
-| Key      | Action                                 |
-| -------- | -------------------------------------- |
-| `R`      | Refresh                                |
-| `ee`     | Edit commit at cursor (move @)         |
-| `bb`     | Bookmark                               |
-| `rr`     | Rebase commit at cursor to destination |
-| `dd`     | Describe commit at cursor              |
-| `D`      | Diff commit at cursor                  |
-| `aa`     | Abandon commit at cursor               |
-| `Enter`  | Apply revset shortcut on cursor line   |
-| `q`      | Close window                           |
-| `?`      | Show key binding help                  |
+| Key                                             | Action                                                            |
+| ----------------------------------------------- | ----------------------------------------------------------------- |
+| `R`                                             | Refresh                                                           |
+| `e e`                                           | Edit commit at cursor (move @)                                    |
+| `b b c` / `b b m` / `b b d` / `b b t` / `b b f` | Bookmark: create / move / delete / track / forget                 |
+| `r r s` / `r r r` / `r r b`                     | Mark rebase source (`--source` / `--revisions` / `--branch`)      |
+| `r r o` / `r r A` / `r r B`                     | Execute rebase (onto / insert-after / insert-before)              |
+| `d d`                                           | Describe commit at cursor                                         |
+| `c w` / `c n`                                   | Reword commit at cursor / new child commit                        |
+| `D` / `=`                                       | Diff commit (pinned) / diff change                                |
+| `s s`                                           | Select squash source or destination (two-step)                    |
+| `x`                                             | Cancel pending operation (squash or rebase)                       |
+| `U U`                                           | Undo                                                              |
+| `a a`                                           | Abandon commit at cursor                                          |
+| `Enter`                                         | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `q`                                             | Close window                                                      |
+| `?`                                             | Show key binding help                                             |
 
-#### `diff.jujutsu` and `describe.jujutsu`
+#### `diff.jujutsu`, squash window, and `describe.jujutsu`
 
 Same bindings as the `magit` profile (see above).
+
+`badjuju.next.open`, `badjuju.next.edit`, `badjuju.prev.open` and `badjuju.prev.edit` are Command Palette commands only; no profile binds them to a key.
 
 ---
 

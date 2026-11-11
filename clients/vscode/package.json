@@ -274,28 +274,8 @@
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
-        "command": "badjuju.next.open",
-        "key": "ctrl+n",
-        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
-      },
-      {
-        "command": "badjuju.prev.open",
-        "key": "ctrl+p",
-        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
-      },
-      {
-        "command": "badjuju.next.edit",
-        "key": "ctrl+shift+n",
-        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
-      },
-      {
-        "command": "badjuju.prev.edit",
-        "key": "ctrl+shift+p",
-        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
-      },
-      {
         "command": "badjuju.log.open",
-        "key": "L",
+        "key": "shift+l",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -320,7 +300,42 @@
       },
       {
         "command": "badjuju.bookmark.prompt",
-        "key": "b",
+        "args": {
+          "subAction": "create"
+        },
+        "key": "b c",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "move"
+        },
+        "key": "b m",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "delete"
+        },
+        "key": "b d",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "track"
+        },
+        "key": "b t",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "forget"
+        },
+        "key": "b f",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -412,11 +427,6 @@
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus && !vim.active"
       },
       {
-        "command": "badjuju.unsquash.file",
-        "key": "ctrl+k u",
-        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
-      },
-      {
         "command": "badjuju.describe.open",
         "key": "c w",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
@@ -483,7 +493,42 @@
       },
       {
         "command": "badjuju.bookmark.prompt",
-        "key": "b",
+        "args": {
+          "subAction": "create"
+        },
+        "key": "b c",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "move"
+        },
+        "key": "b m",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "delete"
+        },
+        "key": "b d",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "track"
+        },
+        "key": "b t",
+        "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "forget"
+        },
+        "key": "b f",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -596,12 +641,12 @@
       },
       {
         "command": "badjuju.describe.finalize",
-        "key": "ctrl+enter",
+        "key": "ctrl+c ctrl+c",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'describe.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
         "command": "workbench.action.revertAndCloseActiveEditor",
-        "key": "escape escape",
+        "key": "ctrl+c ctrl+k",
         "when": "badjuju.keymapProfile == 'magit' && resourceFilename == 'describe.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -635,7 +680,7 @@
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
-        "command": "badjuju.unsquash.file",
+        "command": "badjuju.undo.open",
         "key": "shift+u shift+u",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
@@ -655,13 +700,48 @@
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
-        "command": "badjuju.undo.open",
+        "command": "badjuju.unsquash.file",
         "key": "u u",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
         "command": "badjuju.bookmark.prompt",
-        "key": "b b",
+        "args": {
+          "subAction": "create"
+        },
+        "key": "b b c",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "move"
+        },
+        "key": "b b m",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "delete"
+        },
+        "key": "b b d",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "track"
+        },
+        "key": "b b t",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "forget"
+        },
+        "key": "b b f",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'status.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -754,7 +834,42 @@
       },
       {
         "command": "badjuju.bookmark.prompt",
-        "key": "b b",
+        "args": {
+          "subAction": "create"
+        },
+        "key": "b b c",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "move"
+        },
+        "key": "b b m",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "delete"
+        },
+        "key": "b b d",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "track"
+        },
+        "key": "b b t",
+        "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
+      },
+      {
+        "command": "badjuju.bookmark.prompt",
+        "args": {
+          "subAction": "forget"
+        },
+        "key": "b b f",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'log.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
@@ -917,12 +1032,12 @@
       },
       {
         "command": "badjuju.describe.finalize",
-        "key": "ctrl+enter",
+        "key": "ctrl+c ctrl+c",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'describe.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
         "command": "workbench.action.revertAndCloseActiveEditor",
-        "key": "escape escape",
+        "key": "ctrl+c ctrl+k",
         "when": "badjuju.keymapProfile == 'vim' && resourceFilename == 'describe.jujutsu' && resourceLangId == jujutsu && editorTextFocus"
       },
       {
