@@ -7,10 +7,7 @@ pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
         if current.join(".jj").is_dir() {
             return Some(current.to_path_buf());
         }
-        match current.parent() {
-            Some(parent) => current = parent,
-            None => return None,
-        }
+        current = current.parent()?;
     }
 }
 
