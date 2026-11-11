@@ -1,6 +1,6 @@
+import * as assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as vscode from "vscode";
 import {
   jj,
   run,
@@ -87,5 +87,71 @@ suite("E2E: mutating commands", () => {
 
     await waitForRev("@-", changeA, "@ moved onto A");
     await waitForStatusEditor("prev.open");
+  });
+
+  const fullChangeId = (rev: string) =>
+    jj(ctx.repoPath, ["log", "-r", rev, "--no-graph", "-T", "change_id"]);
+
+  /** Full change ids of every commit in `revset`, sorted. */
+  const changeIdsIn = (revset: string) =>
+    jj(ctx.repoPath, [
+      "log",
+      "-r",
+      revset,
+      "--no-graph",
+      "-T",
+      'change_id ++ "\\n"',
+    ])
+      .split("\n")
+      .sort();
+
+  test("badjuju.next.edit edits the child itself instead of creating a commit on top of it", async () => {
+    // A → B, with @ = A. `next --edit` makes @ B itself; `next.open` would
+    // have created a new empty commit on B.
+    jj(ctx.repoPath, ["new", "-m", "commit A"]);
+    const changeA = fullChangeId("@");
+    jj(ctx.repoPath, ["new", "-m", "commit B"]);
+    const changeB = fullChangeId("@");
+    jj(ctx.repoPath, ["edit", changeA]);
+    assert.deepStrictEqual(changeIdsIn("@"), [changeA], "precondition: @ is A");
+
+    await run("badjuju.next.edit");
+
+    await waitForJj(
+      ctx.repoPath,
+      ["log", "-r", "@", "--no-graph", "-T", "change_id"],
+      (id) => id === changeB,
+      "@ is B itself",
+    );
+    assert.deepStrictEqual(
+      changeIdsIn(`descendants(${changeA})`),
+      [changeA, changeB].sort(),
+      "no new commit was created on top of B",
+    );
+    await waitForStatusEditor("next.edit");
+  });
+
+  test("badjuju.prev.edit edits the parent itself instead of creating a commit on top of it", async () => {
+    // A → B, with @ = B. `prev --edit` makes @ A itself; `prev.open` would
+    // have created a new empty commit on A.
+    jj(ctx.repoPath, ["new", "-m", "commit A"]);
+    const changeA = fullChangeId("@");
+    jj(ctx.repoPath, ["new", "-m", "commit B"]);
+    const changeB = fullChangeId("@");
+
+    await run("badjuju.prev.edit");
+
+    await waitForJj(
+      ctx.repoPath,
+      ["log", "-r", "@", "--no-graph", "-T", "change_id"],
+      (id) => id === changeA,
+      "@ is A itself",
+    );
+    assert.deepStrictEqual(
+      changeIdsIn(`descendants(${changeA})`),
+      [changeA, changeB].sort(),
+      "no new commit was created on top of A",
+    );
+    await waitForStatusEditor("prev.edit");
   });
 });

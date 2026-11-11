@@ -4,14 +4,4 @@
  * nor listed here, and also if a listed command IS run, so this list can only
  * shrink. Remove an entry in the same change that adds its test.
  */
-export const UNCOVERED_COMMANDS: readonly string[] = [
-  // Everything else — #104
-  "badjuju.client.bookmarkPrompt",
-  "badjuju.describe.finalize",
-  "badjuju.help.open",
-  "badjuju.next.edit",
-  "badjuju.prev.edit",
-  "badjuju.restartLanguageServer",
-  "badjuju.ret.dispatch",
-  "badjuju.version.open",
-];
+export const UNCOVERED_COMMANDS: readonly string[] = [];
