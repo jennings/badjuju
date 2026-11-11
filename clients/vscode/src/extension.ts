@@ -133,6 +133,9 @@ async function openServerResult(
   resultUri: string,
   opts: { aside?: boolean } = {},
 ): Promise<void> {
+  // The server returns "" when there is nothing to show or refocus (e.g.
+  // badjuju.cancel, or a squash/rebase source pick without a cursor).
+  if (!resultUri) return;
   const parsed = Uri.parse(resultUri);
   const showOpts = {
     preserveFocus: false,
