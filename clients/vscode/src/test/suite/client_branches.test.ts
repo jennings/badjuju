@@ -2,7 +2,13 @@ import * as assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import { jj, useIsolatedRepo, waitForActiveEditor } from "../fixtures";
+import {
+  jj,
+  useIsolatedRepo,
+  waitForActiveEditor,
+  waitForDocText,
+  waitForJj,
+} from "../fixtures";
 
 suite("E2E: client-only branching logic", () => {
   const ctx = useIsolatedRepo();
@@ -11,59 +17,73 @@ suite("E2E: client-only branching logic", () => {
     writeFileSync(join(ctx.repoPath, "branch-test.txt"), "content\n");
   });
 
-  test("badjuju.refresh.open from readonly status editor sends file:// URI to server", async () => {
+  /** Put the cursor at the start of the first line containing `needle`. */
+  function placeCursorOn(editor: vscode.TextEditor, needle: string): void {
+    const line = editor.document
+      .getText()
+      .split("\n")
+      .findIndex((l) => l.includes(needle));
+    assert.ok(
+      line >= 0,
+      `no line containing ${JSON.stringify(needle)} in:\n${editor.document.getText()}`,
+    );
+    const pos = new vscode.Position(line, 0);
+    editor.selection = new vscode.Selection(pos, pos);
+  }
+
+  test("badjuju.refresh.open from the status buffer shows the current repo state", async () => {
     await vscode.commands.executeCommand("badjuju.status.open");
-    await waitForActiveEditor(
+    const { document } = await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
       "status editor",
     );
+    const marker = `refresh marker ${Date.now()}`;
+    jj(ctx.repoPath, ["describe", "-m", marker]);
 
-    // refresh.open should convert the badjuju-status: URI to file:// before
-    // sending to the server. If it sent the readonly scheme the server would
-    // reject it; asserting no exception implies the conversion happened.
-    await assert.doesNotReject(
-      Promise.resolve(vscode.commands.executeCommand("badjuju.refresh.open")),
-      "refresh.open should succeed when active editor is a badjuju-status: URI",
-    );
-    await waitForActiveEditor(
-      (u) => u.path.endsWith("/status.jujutsu"),
-      "status after refresh",
+    // The active editor is a badjuju-status: URI; refresh.open must send the
+    // file:// form the server can resolve.
+    await vscode.commands.executeCommand("badjuju.refresh.open");
+
+    await waitForDocText(
+      document.uri,
+      (t) => t.includes(marker),
+      "status shows new description",
     );
   });
 
-  test("badjuju.abandon.cursor from log buffer stays in log (not jumping to status)", async () => {
+  test("badjuju.abandon.cursor from the log abandons the commit under the cursor and stays in the log", async () => {
     jj(ctx.repoPath, ["new", "-m", "commit to abandon"]);
-    const abandonTarget = jj(ctx.repoPath, [
+    const target = jj(ctx.repoPath, [
       "log",
       "-r@",
       "--no-graph",
       "-T",
-      "change_id.short()",
+      "change_id.short(8)",
     ]);
-    // Move @ back to parent so we can target the new commit from the log.
-    jj(ctx.repoPath, ["prev", "--no-edit"]);
+    // Leave the target as a mutable sibling of @ so the default log shows it.
+    jj(ctx.repoPath, ["new", "@-"]);
 
     await vscode.commands.executeCommand("badjuju.log.open");
     const logEditor = await waitForActiveEditor(
       (u) => u.path.endsWith("/log.jujutsu"),
       "log",
     );
-
-    const targetLine = logEditor.document
-      .getText()
-      .split("\n")
-      .findIndex((l) => l.includes(abandonTarget));
-    if (targetLine < 0) {
-      // Target not visible in log — skip this assertion rather than fail.
-      return;
-    }
-
-    const pos = new vscode.Position(targetLine, 0);
-    logEditor.selection = new vscode.Selection(pos, pos);
+    await waitForDocText(
+      logEditor.document.uri,
+      (t) => t.includes(target),
+      "target in log",
+    );
+    placeCursorOn(logEditor, target);
 
     await vscode.commands.executeCommand("badjuju.abandon.cursor");
 
+    await waitForJj(
+      ctx.repoPath,
+      ["log", "-r", "all()", "--no-graph", "-T", 'change_id.short(8) ++ "\\n"'],
+      (ids) => !ids.split("\n").includes(target),
+      `commit ${target} is abandoned`,
+    );
     const activeUri = vscode.window.activeTextEditor?.document.uri;
     assert.ok(
       activeUri?.path.endsWith("/log.jujutsu"),
@@ -71,22 +91,35 @@ suite("E2E: client-only branching logic", () => {
     );
   });
 
-  test("badjuju.log.applyShortcut: cursor clamped when log shrinks", async () => {
+  test("badjuju.log.applyShortcut applies the JJ: shortcut under the cursor and keeps the cursor in range", async () => {
     await vscode.commands.executeCommand("badjuju.log.open");
     const logEditor = await waitForActiveEditor(
       (u) => u.path.endsWith("/log.jujutsu"),
       "log",
     );
+    const text = await waitForDocText(
+      logEditor.document.uri,
+      (t) => /^JJ: Stack: +\S/m.test(t),
+      "log lists the Stack shortcut",
+    );
+    const stackRevset = /^JJ: Stack: +(.+)$/m.exec(text)?.[1]?.trim() ?? "";
+    assert.ok(
+      !text.startsWith(`REVSET: ${stackRevset}\n`),
+      "precondition: log is not already showing the Stack revset",
+    );
+    placeCursorOn(logEditor, "JJ: Stack:");
 
-    const farLine = Math.max(0, logEditor.document.lineCount - 2);
-    const farPos = new vscode.Position(farLine, 0);
-    logEditor.selection = new vscode.Selection(farPos, farPos);
+    await vscode.commands.executeCommand("badjuju.log.applyShortcut");
 
-    await assert.doesNotReject(
-      Promise.resolve(
-        vscode.commands.executeCommand("badjuju.log.applyShortcut"),
-      ),
-      "log.applyShortcut should not throw even near the end of the log",
+    await waitForDocText(
+      logEditor.document.uri,
+      (t) => t.startsWith(`REVSET: ${stackRevset}\n`),
+      "REVSET header switched to the Stack shortcut",
+    );
+    const { line } = logEditor.selection.active;
+    assert.ok(
+      line < logEditor.document.lineCount,
+      `cursor line ${line} is outside the ${logEditor.document.lineCount}-line document`,
     );
   });
 });
