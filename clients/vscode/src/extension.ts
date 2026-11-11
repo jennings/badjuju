@@ -177,14 +177,16 @@ function cursorArgsForActiveEditor():
   if (!editor) return undefined;
   const uri = editor.document.uri;
   if (!isStatusFile(uri) && !isLogFile(uri)) return undefined;
-  // The server resolves cursor URIs via disk read; convert readonly scheme to
-  // file:// so read_uri_from_disk can read the content without needing the
-  // LSP document cache (which may not yet have the virtual document).
-  const fileUri = uri.scheme === READONLY_SCHEME ? toFileUri(uri) : uri;
+  // Send the editor's own URI (badjuju-status: for status/log). The server
+  // resolves the line against its synced copy of that document, i.e. exactly
+  // what the user is looking at. Sending the file:// form made it read the
+  // file on disk instead, which can already hold a newer render: after an
+  // external jj command the new @ sits on the line where the user saw
+  // another commit, and the command silently hit the wrong revision.
   return [
     {
       cursor: {
-        uri: fileUri.toString(),
+        uri: uri.toString(),
         line: editor.selection.active.line,
       },
     },
