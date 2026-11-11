@@ -1,63 +1,39 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
-  closeAllEditors,
-  getRepoContext,
   jj,
-  type RepoContext,
-  waitForActiveEditorUri,
-  waitForDocContent,
+  quietPeriod,
+  useIsolatedRepo,
+  useWindowStubs,
+  waitForActiveEditor,
+  waitForDocText,
+  waitForJj,
 } from "../fixtures";
 
 suite("E2E: prompted commands and config propagation", () => {
-  let ctx: RepoContext;
-  // biome-ignore lint/suspicious/noExplicitAny: patching vscode.window properties to stub prompts in tests
-  const win = vscode.window as any;
-  let originalShowInputBox: typeof vscode.window.showInputBox;
-  let originalShowQuickPick: typeof vscode.window.showQuickPick;
-
-  suiteSetup(async () => {
-    ctx = await getRepoContext();
-    originalShowInputBox = vscode.window.showInputBox;
-    originalShowQuickPick = vscode.window.showQuickPick;
-  });
-
-  suiteTeardown(async () => {
-    await closeAllEditors();
-    ctx.dispose();
-  });
-
-  teardown(() => {
-    win.showInputBox = originalShowInputBox;
-    win.showQuickPick = originalShowQuickPick;
-  });
+  const ctx = useIsolatedRepo();
+  const stub = useWindowStubs();
 
   // --- badjuju.log.prompt ---
 
   test("badjuju.log.prompt: user-supplied revset is forwarded to server", async () => {
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    win.showInputBox = async () => "@";
+    stub({ showInputBox: async () => "@" });
     await vscode.commands.executeCommand("badjuju.log.prompt");
-    const uri = await waitForActiveEditorUri(
+    const editor = await waitForActiveEditor(
       (u) => u.scheme === "badjuju-status" && u.path.endsWith("/log.jujutsu"),
+      "log.jujutsu after log.prompt",
     );
-    assert.ok(uri, "Expected log URI to become active after log.prompt");
-    const text = await waitForDocContent(
-      uri,
+    await waitForDocText(
+      editor.document.uri,
       (t) => t.startsWith("REVSET: @"),
-      5_000,
-    );
-    assert.ok(
-      text,
-      `Expected log to start with 'REVSET: @' (timed out waiting for refresh)`,
+      "log header shows the prompted revset",
     );
   });
 
   test("badjuju.log.prompt: cancellation does not open a log editor", async () => {
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    win.showInputBox = async () => undefined;
+    stub({ showInputBox: async () => undefined });
     await vscode.commands.executeCommand("badjuju.log.prompt");
-    await new Promise((r) => setTimeout(r, 1_000));
+    await quietPeriod(1_000, "a log editor opening after a cancelled prompt");
     const activeUri = vscode.window.activeTextEditor?.document.uri;
     assert.ok(
       !activeUri || !activeUri.path.endsWith("/log.jujutsu"),
@@ -69,63 +45,47 @@ suite("E2E: prompted commands and config propagation", () => {
 
   test("badjuju.bookmark.prompt create: bookmark is created at @ revision", async () => {
     const bookmarkName = `e2e-bm-${Date.now()}`;
-    win.showQuickPick = async () => ({
-      label: "create",
-      description: "Create a new bookmark at cursor revision",
+    stub({
+      showQuickPick: async () => ({ label: "create" }),
+      showInputBox: async () => bookmarkName,
     });
-    win.showInputBox = async () => bookmarkName;
     await vscode.commands.executeCommand("badjuju.bookmark.prompt");
-    await new Promise((r) => setTimeout(r, 1_000));
-    const bookmarks = jj(ctx.repoPath, ["bookmark", "list"]);
-    assert.ok(
-      bookmarks.includes(bookmarkName),
-      `Expected bookmark '${bookmarkName}' to exist; got:\n${bookmarks}`,
+    await waitForJj(
+      ctx.repoPath,
+      ["bookmark", "list"],
+      (out) => out.includes(bookmarkName),
+      `bookmark '${bookmarkName}' exists`,
     );
-    jj(ctx.repoPath, ["bookmark", "delete", bookmarkName]);
   });
 
   test("badjuju.bookmark.prompt cancellation at QuickPick: no mutation occurs", async () => {
-    win.showQuickPick = async () => undefined;
-    const changeIdBefore = jj(ctx.repoPath, [
-      "log",
-      "-r@",
-      "--no-graph",
-      "-T",
-      "change_id.short()",
-    ]);
+    stub({ showQuickPick: async () => undefined });
+    const atArgs = ["log", "-r@", "--no-graph", "-T", "change_id.short()"];
+    const changeIdBefore = jj(ctx.repoPath, atArgs);
     await vscode.commands.executeCommand("badjuju.bookmark.prompt");
-    await new Promise((r) => setTimeout(r, 500));
-    const changeIdAfter = jj(ctx.repoPath, [
-      "log",
-      "-r@",
-      "--no-graph",
-      "-T",
-      "change_id.short()",
-    ]);
+    await quietPeriod(500, "a mutation after a cancelled QuickPick");
     assert.strictEqual(
+      jj(ctx.repoPath, atArgs),
       changeIdBefore,
-      changeIdAfter,
       "Cancelling at QuickPick must not mutate the repo",
     );
   });
 
   test("badjuju.bookmark.prompt delete: does not require a revision arg", async () => {
     // delete sub-action should send revision = '' to the server.
-    // Create a bookmark first so delete has something to target.
     const bookmarkName = `e2e-del-${Date.now()}`;
     jj(ctx.repoPath, ["bookmark", "create", bookmarkName, "-r@"]);
 
-    win.showQuickPick = async () => ({
-      label: "delete",
-      description: "Delete a bookmark",
+    stub({
+      showQuickPick: async () => ({ label: "delete" }),
+      showInputBox: async () => bookmarkName,
     });
-    win.showInputBox = async () => bookmarkName;
     await vscode.commands.executeCommand("badjuju.bookmark.prompt");
-    await new Promise((r) => setTimeout(r, 1_000));
-    const bookmarks = jj(ctx.repoPath, ["bookmark", "list"]);
-    assert.ok(
-      !bookmarks.includes(bookmarkName),
-      `Expected bookmark '${bookmarkName}' to be deleted; got:\n${bookmarks}`,
+    await waitForJj(
+      ctx.repoPath,
+      ["bookmark", "list"],
+      (out) => !out.includes(bookmarkName),
+      `bookmark '${bookmarkName}' is deleted`,
     );
   });
 

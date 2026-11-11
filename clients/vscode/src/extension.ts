@@ -21,6 +21,7 @@ import {
   type LanguageClientOptions,
   type ServerOptions,
 } from "vscode-languageclient/node";
+import type { BadjujuApi } from "./lib/api";
 import { restoreCursor } from "./lib/clamp";
 import { resolveServerCommand } from "./lib/serverPath";
 import {
@@ -245,7 +246,7 @@ async function runFileScopedStatusCommand(
   }
 }
 
-export async function activate(context: ExtensionContext) {
+export async function activate(context: ExtensionContext): Promise<BadjujuApi> {
   const traceOutputChannel = window.createOutputChannel(
     "Bad Juju - Jujutsu VCS",
   );
@@ -875,7 +876,7 @@ export async function activate(context: ExtensionContext) {
     serverOptions,
     clientOptions,
   );
-  client.start();
+  const ready = client.start();
 
   // Subscribe to server-sent workspace/textDocumentContent/refresh.
   // The server fires this for each open change-mode diff when the underlying
@@ -889,6 +890,8 @@ export async function activate(context: ExtensionContext) {
       },
     ),
   );
+
+  return { ready };
 }
 
 export function deactivate(): Thenable<void> | undefined {
