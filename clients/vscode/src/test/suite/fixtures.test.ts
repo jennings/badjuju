@@ -1,25 +1,13 @@
 import * as assert from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as vscode from "vscode";
-import {
-  closeAllEditors,
-  getRepoContext,
-  jj,
-  type RepoContext,
-} from "../fixtures";
+import { jj, useIsolatedRepo } from "../fixtures";
 
 suite("E2E fixtures canary", () => {
-  let ctx: RepoContext;
-
-  suiteSetup(async () => {
-    ctx = await getRepoContext();
-  });
-
-  suiteTeardown(async () => {
-    await closeAllEditors();
-    ctx.dispose();
-  });
+  const ctx = useIsolatedRepo();
+  const canaryFile = "canary-isolation.txt";
+  const allDescriptions = () =>
+    jj(ctx.repoPath, ["log", "-r", "all()", "--no-graph", "-T", "description"]);
 
   test("BADJUJU_E2E_WORKSPACE points to a real .jj directory", () => {
     assert.ok(
@@ -28,18 +16,25 @@ suite("E2E fixtures canary", () => {
     );
   });
 
-  test("extension is active", () => {
-    const ext = vscode.extensions.getExtension("turbocharged.badjuju-vcs");
-    assert.ok(ext?.isActive, "Extension should be active");
+  // The next two tests run in order: the first dirties the repo, the second
+  // checks that per-test teardown put it back.
+  test("isolation canary: dirty the repo", () => {
+    writeFileSync(join(ctx.repoPath, canaryFile), "leak\n");
+    jj(ctx.repoPath, ["new", "-m", "canary commit"]);
+    assert.ok(
+      allDescriptions().includes("canary commit"),
+      "canary commit was created",
+    );
   });
 
-  test("jj helper reads repo state", () => {
-    const out = jj(ctx.repoPath, [
-      "log",
-      "--limit=1",
-      "-T",
-      "change_id.short()",
-    ]);
-    assert.ok(out.length > 0, `Expected a change id, got: ${out}`);
+  test("isolation canary: previous test's changes were restored", () => {
+    assert.ok(
+      !existsSync(join(ctx.repoPath, canaryFile)),
+      "file written by the previous test should have been removed",
+    );
+    assert.ok(
+      !allDescriptions().includes("canary commit"),
+      "commit created by the previous test should have been undone",
+    );
   });
 });

@@ -1,33 +1,24 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import {
-  closeAllEditors,
-  getRepoContext,
   jj,
-  type RepoContext,
-  waitForActiveEditorUri,
+  useIsolatedRepo,
+  waitForActiveEditor,
+  waitForDocText,
+  waitForJj,
 } from "../fixtures";
 
 suite("E2E: describe save flow", () => {
-  let ctx: RepoContext;
-
-  suiteSetup(async () => {
-    ctx = await getRepoContext();
-  });
-
-  suiteTeardown(async () => {
-    await closeAllEditors();
-    ctx.dispose();
-  });
+  const ctx = useIsolatedRepo();
 
   test("badjuju.describe.open opens a file:// URI", async () => {
     await vscode.commands.executeCommand("badjuju.describe.open");
-    const uri = await waitForActiveEditorUri((u) =>
-      u.path.endsWith("/describe.jujutsu"),
+    const editor = await waitForActiveEditor(
+      (u) => u.path.endsWith("/describe.jujutsu"),
+      "describe.jujutsu",
     );
-    assert.ok(uri, "Expected describe URI");
     assert.strictEqual(
-      uri.scheme,
+      editor.document.uri.scheme,
       "file",
       "describe.jujutsu must open as file:// so it is editable",
     );
@@ -37,17 +28,14 @@ suite("E2E: describe save flow", () => {
     const uniqueDesc = `Test description ${Date.now()}`;
 
     await vscode.commands.executeCommand("badjuju.describe.open");
-    const descUri = await waitForActiveEditorUri((u) =>
-      u.path.endsWith("/describe.jujutsu"),
+    const { document: doc } = await waitForActiveEditor(
+      (u) => u.path.endsWith("/describe.jujutsu"),
+      "describe.jujutsu",
     );
-    assert.ok(descUri);
-
-    const doc = await vscode.workspace.openTextDocument(descUri);
-    await vscode.window.showTextDocument(doc, { preview: false });
 
     // Replace only the description body (before the "JJ: editing this…" line).
-    const text = doc.getText();
-    const separatorLine = text
+    const separatorLine = doc
+      .getText()
       .split("\n")
       .findIndex((l) => l.startsWith("JJ:"));
     const endPos =
@@ -57,50 +45,35 @@ suite("E2E: describe save flow", () => {
 
     const edit = new vscode.WorkspaceEdit();
     edit.replace(
-      descUri,
+      doc.uri,
       new vscode.Range(new vscode.Position(0, 0), endPos),
       `${uniqueDesc}\n`,
     );
     await vscode.workspace.applyEdit(edit);
     await doc.save();
 
-    // Wait for the server to process did_save and run jj describe.
-    await new Promise((r) => setTimeout(r, 2_000));
-
-    const actualDesc = jj(ctx.repoPath, ["log", "-r@", "-T", "description"]);
-    assert.ok(
-      actualDesc.includes(uniqueDesc),
-      `Expected description to contain '${uniqueDesc}', got: ${actualDesc}`,
+    await waitForJj(
+      ctx.repoPath,
+      ["log", "-r@", "--no-graph", "-T", "description"],
+      (desc) => desc.includes(uniqueDesc),
+      "server ran jj describe on save",
     );
-
-    // Restore: remove description.
-    jj(ctx.repoPath, ["describe", "-r@", "-m", ""]);
   });
 
   test("saving describe.jujutsu triggers status buffer refresh", async () => {
     const marker = `Describe refresh test ${Date.now()}`;
     jj(ctx.repoPath, ["describe", "-r@", "-m", marker]);
 
-    // Open status — triggers server regeneration with the new description.
-    // Subscribe to content changes before opening so we can wait for refresh.
     await vscode.commands.executeCommand("badjuju.status.open");
-    const statusUri = await waitForActiveEditorUri(
+    const { document } = await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
+      "status.jujutsu",
     );
-    assert.ok(statusUri);
-
-    // Give VS Code time to process the onDidChange event from statusProvider
-    // and re-fetch document content via provideTextDocumentContent.
-    await new Promise((r) => setTimeout(r, 1_000));
-
-    const statusDoc = await vscode.workspace.openTextDocument(statusUri);
-    assert.ok(
-      statusDoc.getText().includes(marker),
-      "Status should show the commit description",
+    await waitForDocText(
+      document.uri,
+      (t) => t.includes(marker),
+      "status shows the commit description",
     );
-
-    // Clean up description.
-    jj(ctx.repoPath, ["describe", "-r@", "-m", ""]);
   });
 });

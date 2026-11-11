@@ -3,36 +3,35 @@
  *
  * The jj repo used by E2E tests is pre-created in .vscode-test.mjs before
  * VS Code launches (so the LSP server picks it up at initialize time). The
- * path is passed via BADJUJU_E2E_WORKSPACE env variable.
- *
- * Usage pattern:
+ * path is passed via the BADJUJU_E2E_WORKSPACE env variable. Every suite
+ * shares that one repo, so each suite calls `useIsolatedRepo()` to put the
+ * repo back the way it found it:
  *
  *   suite("My E2E suite", () => {
- *     let ctx: RepoContext;
- *
- *     suiteSetup(async () => { ctx = await getRepoContext(); });
- *     suiteTeardown(() => ctx.dispose());
+ *     const ctx = useIsolatedRepo();
  *
  *     test("something works", async () => {
- *       const uri = await waitForActiveEditorUri(u => u.scheme === "badjuju-status");
- *       assert.ok(uri);
+ *       await vscode.commands.executeCommand("badjuju.status.open");
+ *       const editor = await waitForActiveEditor(
+ *         (u) => u.path.endsWith("/status.jujutsu"),
+ *         "status editor",
+ *       );
+ *       // ...assert on editor.document and on jj(ctx.repoPath, [...])
  *     });
  *   });
  *
- * Tests that mutate the repo should call ctx.reset() or use jj undo to restore
- * state so subsequent tests start clean.
+ * Waiting rules: never sleep for a fixed time to let something happen. Wait
+ * for the effect with `waitFor` and friends; they throw a descriptive error
+ * on timeout. The only fixed wait allowed is `quietPeriod`, for asserting
+ * that something does NOT happen.
  */
 
 import { spawnSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import * as vscode from "vscode";
+import type { BadjujuApi } from "../lib/api";
 
-export interface RepoContext {
-  repoPath: string;
-  /** Run jj undo to roll back the most recent operation. */
-  reset(): void;
-  /** No-op: the workspace is shared for the full test run. */
-  dispose(): void;
-}
+export const EXTENSION_ID = "turbocharged.badjuju-vcs";
 
 const JJ_ENV = {
   ...process.env,
@@ -40,11 +39,11 @@ const JJ_ENV = {
   JJ_EMAIL: "test@example.com",
 };
 
-/**
- * Get the shared E2E workspace context. Waits for the extension to fully
- * activate if called early in suiteSetup.
- */
-export async function getRepoContext(): Promise<RepoContext> {
+export interface RepoContext {
+  readonly repoPath: string;
+}
+
+function e2eRepoPath(): string {
   const repoPath = process.env.BADJUJU_E2E_WORKSPACE;
   if (!repoPath) {
     throw new Error(
@@ -52,99 +51,221 @@ export async function getRepoContext(): Promise<RepoContext> {
         "Make sure tests run via vscode-test with the .vscode-test.mjs config.",
     );
   }
-
-  // Give the extension time to activate and complete the LSP initialize
-  // handshake if this is the first suite to call getRepoContext.
-  const ext = vscode.extensions.getExtension("turbocharged.badjuju-vcs");
-  if (ext && !ext.isActive) {
-    await ext.activate();
-  }
-  // Extra settle time for the LSP client to complete its handshake.
-  await new Promise((r) => setTimeout(r, 4_000));
-
-  return {
-    repoPath,
-    reset() {
-      jj(repoPath, ["undo"]);
-    },
-    dispose() {
-      // shared workspace — nothing to tear down here
-    },
-  };
+  return repoPath;
 }
 
 /**
- * Execute a VS Code command and wait for the active editor to change, then
- * return the new active editor's URI. Polls for up to timeoutMs.
+ * Activate the extension (if needed) and wait until its language client has
+ * finished the LSP initialize handshake.
  */
-export async function runCommandAndWaitForEditor(
-  commandId: string,
-  timeoutMs = 10_000,
-): Promise<vscode.Uri | undefined> {
-  await vscode.commands.executeCommand(commandId);
-  return waitForActiveEditorUri((_uri) => true, timeoutMs);
+export async function extensionReady(): Promise<void> {
+  const ext = vscode.extensions.getExtension<BadjujuApi>(EXTENSION_ID);
+  if (!ext) throw new Error(`Extension '${EXTENSION_ID}' is not installed`);
+  const api = await ext.activate();
+  await api.ready;
+}
+
+/** Id of the repo's current jj operation (jj snapshots the working copy first). */
+export function currentOperation(repoPath: string): string {
+  return jj(repoPath, ["op", "log", "-n1", "--no-graph", "-T", "id"]);
 }
 
 /**
- * Poll until the active editor's URI satisfies predicate or timeoutMs elapses.
+ * Register hooks that isolate the calling suite and each of its tests:
+ *
+ * - suiteSetup: wait for the extension, record the repo's operation.
+ * - setup: close all editors, record the repo's operation.
+ * - teardown / suiteTeardown: close all editors, `jj op restore` the
+ *   recorded operation. That also reverts working-copy files the test wrote.
+ *
+ * Call it first in the `suite()` body so its suiteSetup runs before the
+ * suite's own (which may write files that should be undone afterwards).
  */
-export async function waitForActiveEditorUri(
-  predicate: (uri: vscode.Uri) => boolean,
-  timeoutMs = 10_000,
-): Promise<vscode.Uri | undefined> {
+export function useIsolatedRepo(): RepoContext {
+  const repoPath = e2eRepoPath();
+  let suiteOp = "";
+  let testOp = "";
+  suiteSetup(async () => {
+    await extensionReady();
+    suiteOp = currentOperation(repoPath);
+  });
+  setup(async () => {
+    await closeAllEditors();
+    testOp = currentOperation(repoPath);
+  });
+  teardown(async () => {
+    await closeAllEditors();
+    jj(repoPath, ["op", "restore", testOp]);
+  });
+  suiteTeardown(async () => {
+    await closeAllEditors();
+    jj(repoPath, ["op", "restore", suiteOp]);
+  });
+  return { repoPath };
+}
+
+/**
+ * Poll `probe` until it returns a value other than `undefined`/`false`, then
+ * return it. Throws after `timeoutMs`, naming `what` and the last value seen
+ * by `describeLast` so failures say what was expected and what happened.
+ */
+export async function waitFor<T>(
+  probe: () => T | undefined | false | Promise<T | undefined | false>,
+  what: string,
+  opts: { timeoutMs?: number; describeLast?: () => string } = {},
+): Promise<T> {
+  const timeoutMs = opts.timeoutMs ?? 10_000;
   const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const uri = vscode.window.activeTextEditor?.document.uri;
-    if (uri && predicate(uri)) return uri;
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  return undefined;
-}
-
-/**
- * Poll until any visible editor (including non-focused side-by-side columns)
- * satisfies predicate. Useful for commands that open documents beside the
- * current editor (ViewColumn.Beside) where focus may not always transfer.
- */
-export async function waitForVisibleEditorUri(
-  predicate: (uri: vscode.Uri) => boolean,
-  timeoutMs = 10_000,
-): Promise<vscode.Uri | undefined> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    for (const editor of vscode.window.visibleTextEditors) {
-      const uri = editor.document.uri;
-      if (predicate(uri)) return uri;
+  for (;;) {
+    const value = await probe();
+    if (value !== undefined && value !== false) return value;
+    if (Date.now() >= deadline) {
+      const last = opts.describeLast
+        ? `\nLast seen: ${opts.describeLast()}`
+        : "";
+      throw new Error(
+        `Timed out after ${timeoutMs}ms waiting for ${what}${last}`,
+      );
     }
-    await new Promise((r) => setTimeout(r, 150));
+    await sleep(50);
   }
-  return undefined;
+}
+
+/** Wait until the active editor's URI satisfies `predicate`. */
+export function waitForActiveEditor(
+  predicate: (uri: vscode.Uri) => boolean,
+  what: string,
+  timeoutMs?: number,
+): Promise<vscode.TextEditor> {
+  return waitFor(
+    () => {
+      const editor = vscode.window.activeTextEditor;
+      return editor && predicate(editor.document.uri) ? editor : undefined;
+    },
+    `active editor: ${what}`,
+    {
+      timeoutMs,
+      describeLast: () =>
+        vscode.window.activeTextEditor?.document.uri.toString() ?? "(none)",
+    },
+  );
 }
 
 /**
- * Poll the document content at `uri` until `predicate` returns true. The
- * DiffContentProvider fetches content via an async LSP request and silently
- * returns `""` on error/race — call this after opening a virtual diff URI to
- * wait out the first-load race.
+ * Wait until any visible editor (including non-focused side-by-side columns)
+ * satisfies `predicate`. Use for commands that open beside the current editor.
  */
-export async function waitForDocContent(
+export function waitForVisibleEditor(
+  predicate: (uri: vscode.Uri) => boolean,
+  what: string,
+  timeoutMs?: number,
+): Promise<vscode.TextEditor> {
+  return waitFor(
+    () =>
+      vscode.window.visibleTextEditors.find((e) => predicate(e.document.uri)),
+    `visible editor: ${what}`,
+    {
+      timeoutMs,
+      describeLast: () =>
+        vscode.window.visibleTextEditors
+          .map((e) => e.document.uri.toString())
+          .join(", ") || "(none)",
+    },
+  );
+}
+
+/**
+ * Wait until the text of the document at `uri` satisfies `predicate`.
+ * Virtual documents (badjuju-status:, badjuju-diff:) fill in asynchronously
+ * and refresh through their content providers, so poll rather than read once.
+ */
+export async function waitForDocText(
   uri: vscode.Uri,
   predicate: (text: string) => boolean,
-  timeoutMs = 5_000,
-): Promise<string | undefined> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const doc = await vscode.workspace.openTextDocument(uri);
-    const text = doc.getText();
-    if (predicate(text)) return text;
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  return undefined;
+  what: string,
+  timeoutMs?: number,
+): Promise<string> {
+  let last = "";
+  return waitFor(
+    async () => {
+      last = (await vscode.workspace.openTextDocument(uri)).getText();
+      return predicate(last) ? last : undefined;
+    },
+    `document ${uri.toString()}: ${what}`,
+    { timeoutMs, describeLast: () => JSON.stringify(last.slice(0, 400)) },
+  );
+}
+
+/** Wait until `jj <args>` output satisfies `predicate`; returns the output. */
+export function waitForJj(
+  repoPath: string,
+  args: string[],
+  predicate: (out: string) => boolean,
+  what: string,
+  timeoutMs?: number,
+): Promise<string> {
+  let last = "";
+  return waitFor(
+    () => {
+      last = jj(repoPath, args);
+      return predicate(last) ? last : undefined;
+    },
+    `jj ${args.join(" ")}: ${what}`,
+    { timeoutMs, describeLast: () => JSON.stringify(last.slice(0, 400)) },
+  );
+}
+
+/**
+ * Fixed wait used ONLY to assert that something does not happen (e.g. a
+ * cancelled prompt opens nothing). `reason` documents what is being given a
+ * chance to (wrongly) occur.
+ */
+export async function quietPeriod(ms: number, _reason: string): Promise<void> {
+  await sleep(ms);
+}
+
+type StubbableWindowFn =
+  | "showInputBox"
+  | "showQuickPick"
+  | "showInformationMessage"
+  | "showWarningMessage"
+  | "showErrorMessage";
+
+/**
+ * Stand-ins for `vscode.window` prompt/message functions. Typed loosely
+ * because the real functions are overloaded; tests only care about the
+ * arguments they inspect and the value they return.
+ */
+export type WindowStubs = Partial<
+  Record<StubbableWindowFn, (...args: unknown[]) => unknown>
+>;
+
+/**
+ * Register a teardown that restores `vscode.window` prompt functions, and
+ * return a function that replaces them for the current test. Call in the
+ * `suite()` body.
+ */
+export function useWindowStubs(): (stubs: WindowStubs) => void {
+  // Unchecked cast: the window namespace is a plain mutable object at
+  // runtime; the typed API just doesn't expose assignment.
+  const win = vscode.window as unknown as Record<StubbableWindowFn, unknown>;
+  const names: StubbableWindowFn[] = [
+    "showInputBox",
+    "showQuickPick",
+    "showInformationMessage",
+    "showWarningMessage",
+    "showErrorMessage",
+  ];
+  const originals = names.map((name) => [name, win[name]] as const);
+  teardown(() => {
+    for (const [name, fn] of originals) win[name] = fn;
+  });
+  return (stubs) => Object.assign(win, stubs);
 }
 
 /**
  * Run a jj command in repoPath and return trimmed stdout. Used in tests to
- * assert repo state after a VS Code command mutates it.
+ * arrange and assert repo state around VS Code commands.
  */
 export function jj(repoPath: string, args: string[]): string {
   const result = spawnSync("jj", ["--no-pager", "--color=never", ...args], {
@@ -158,10 +279,11 @@ export function jj(repoPath: string, args: string[]): string {
   return result.stdout.trim();
 }
 
-/**
- * Close all editors (useful in suiteTeardown to reduce noise between suites).
- */
+/** Close every editor and wait until no tabs remain. */
 export async function closeAllEditors(): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-  await new Promise((r) => setTimeout(r, 200));
+  await waitFor(
+    () => vscode.window.tabGroups.all.every((g) => g.tabs.length === 0),
+    "all editor tabs to close",
+  );
 }

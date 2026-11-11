@@ -205,6 +205,8 @@ Unit tests for the pure helpers in `src/lib/` run inside the same Electron suite
 
 The suite runs against the VS Code version pinned as `VSCODE_VERSION` in `.vscode-test.mjs`, not the current stable release, so an upstream VS Code release can't break it. To move to a newer VS Code, bump that constant (and `@vscode/test-electron` if the new build needs it) and rerun `redo clients/vscode/test`. The test tooling requires Node.js 22 or newer.
 
+E2E suites share one jj repo (created by `.vscode-test.mjs`). Start every suite with `useIsolatedRepo()` from `src/test/fixtures.ts`: it waits for the language server, closes editors before each test, and `jj op restore`s the repo after each test and after the suite, so tests can't depend on each other's leftovers. Don't sleep for a fixed time to let something happen. Wait for the effect with `waitFor`, `waitForActiveEditor`, `waitForDocText`, or `waitForJj`, which fail with a message naming what they waited for. `quietPeriod` is only for asserting that something does *not* happen. Stub prompts with `useWindowStubs()`.
+
 ## Building
 
 `redo clients/vscode/all` builds the extension with the server binary for the host platform.

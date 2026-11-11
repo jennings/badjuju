@@ -3,8 +3,12 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
-
-const EXT_ID = "turbocharged.badjuju-vcs";
+import {
+  closeAllEditors,
+  EXTENSION_ID,
+  extensionReady,
+  waitFor,
+} from "../fixtures";
 
 suite("Smoke", () => {
   let tmpFile: string;
@@ -16,26 +20,25 @@ suite("Smoke", () => {
       vscode.Uri.file(tmpFile),
     );
     await vscode.window.showTextDocument(doc);
-    // Wait for the extension to activate and start the LSP client.
-    await new Promise((r) => setTimeout(r, 5_000));
   });
 
   suiteTeardown(async () => {
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await closeAllEditors();
     if (existsSync(tmpFile)) rmSync(tmpFile);
   });
 
   test("Extension is installed", () => {
-    const ext = vscode.extensions.getExtension(EXT_ID);
-    assert.ok(ext, `Extension '${EXT_ID}' should be installed`);
+    const ext = vscode.extensions.getExtension(EXTENSION_ID);
+    assert.ok(ext, `Extension '${EXTENSION_ID}' should be installed`);
   });
 
-  test("Extension activates on jujutsu file", () => {
-    const ext = vscode.extensions.getExtension(EXT_ID);
-    assert.ok(
-      ext?.isActive,
-      `Extension should be active after opening a .jujutsu file`,
+  test("Extension activates on jujutsu file", async () => {
+    const ext = vscode.extensions.getExtension(EXTENSION_ID);
+    await waitFor(
+      () => ext?.isActive,
+      "extension to activate after opening a .jujutsu file",
     );
+    await extensionReady();
   });
 
   test("Commands are registered", async () => {

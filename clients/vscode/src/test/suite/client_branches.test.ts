@@ -2,35 +2,22 @@ import * as assert from "node:assert";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
-import {
-  closeAllEditors,
-  getRepoContext,
-  jj,
-  type RepoContext,
-  waitForActiveEditorUri,
-} from "../fixtures";
+import { jj, useIsolatedRepo, waitForActiveEditor } from "../fixtures";
 
 suite("E2E: client-only branching logic", () => {
-  let ctx: RepoContext;
+  const ctx = useIsolatedRepo();
 
-  suiteSetup(async () => {
-    ctx = await getRepoContext();
+  suiteSetup(() => {
     writeFileSync(join(ctx.repoPath, "branch-test.txt"), "content\n");
   });
 
-  suiteTeardown(async () => {
-    await closeAllEditors();
-    ctx.dispose();
-  });
-
   test("badjuju.refresh.open from readonly status editor sends file:// URI to server", async () => {
-    // Open status so the active editor is a badjuju-status: URI.
     await vscode.commands.executeCommand("badjuju.status.open");
-    const statusUri = await waitForActiveEditorUri(
+    await waitForActiveEditor(
       (u) =>
         u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
+      "status editor",
     );
-    assert.ok(statusUri, "Status editor should be open");
 
     // refresh.open should convert the badjuju-status: URI to file:// before
     // sending to the server. If it sent the readonly scheme the server would
@@ -39,11 +26,13 @@ suite("E2E: client-only branching logic", () => {
       Promise.resolve(vscode.commands.executeCommand("badjuju.refresh.open")),
       "refresh.open should succeed when active editor is a badjuju-status: URI",
     );
-    await waitForActiveEditorUri((u) => u.path.endsWith("/status.jujutsu"));
+    await waitForActiveEditor(
+      (u) => u.path.endsWith("/status.jujutsu"),
+      "status after refresh",
+    );
   });
 
   test("badjuju.abandon.cursor from log buffer stays in log (not jumping to status)", async () => {
-    // Create a commit to abandon.
     jj(ctx.repoPath, ["new", "-m", "commit to abandon"]);
     const abandonTarget = jj(ctx.repoPath, [
       "log",
@@ -52,40 +41,30 @@ suite("E2E: client-only branching logic", () => {
       "-T",
       "change_id.short()",
     ]);
-
     // Move @ back to parent so we can target the new commit from the log.
     jj(ctx.repoPath, ["prev", "--no-edit"]);
 
-    // Open log so the active editor is log.jujutsu.
     await vscode.commands.executeCommand("badjuju.log.open");
-    const logUri = await waitForActiveEditorUri((u) =>
-      u.path.endsWith("/log.jujutsu"),
+    const logEditor = await waitForActiveEditor(
+      (u) => u.path.endsWith("/log.jujutsu"),
+      "log",
     );
-    assert.ok(logUri, "Log editor should be open");
 
-    // Find the line that mentions the abandon target in the log.
-    const logDoc = await vscode.workspace.openTextDocument(logUri);
-    const logText = logDoc.getText();
-    const targetLine = logText
+    const targetLine = logEditor.document
+      .getText()
       .split("\n")
       .findIndex((l) => l.includes(abandonTarget));
     if (targetLine < 0) {
       // Target not visible in log — skip this assertion rather than fail.
-      jj(ctx.repoPath, ["undo"]);
       return;
     }
 
-    const logEditor = await vscode.window.showTextDocument(logDoc);
     const pos = new vscode.Position(targetLine, 0);
     logEditor.selection = new vscode.Selection(pos, pos);
 
     await vscode.commands.executeCommand("badjuju.abandon.cursor");
 
-    // After abandon from log, the active editor should still be the log (not status).
-    const activeUri = await waitForActiveEditorUri(
-      (u) =>
-        u.path.endsWith("/log.jujutsu") || u.path.endsWith("/status.jujutsu"),
-    );
+    const activeUri = vscode.window.activeTextEditor?.document.uri;
     assert.ok(
       activeUri?.path.endsWith("/log.jujutsu"),
       `Expected to remain in log buffer after abandon, active URI: ${activeUri?.toString()}`,
@@ -93,25 +72,16 @@ suite("E2E: client-only branching logic", () => {
   });
 
   test("badjuju.log.applyShortcut: cursor clamped when log shrinks", async () => {
-    // Open log at a deep position.
     await vscode.commands.executeCommand("badjuju.log.open");
-    const logUri = await waitForActiveEditorUri((u) =>
-      u.path.endsWith("/log.jujutsu"),
+    const logEditor = await waitForActiveEditor(
+      (u) => u.path.endsWith("/log.jujutsu"),
+      "log",
     );
-    assert.ok(logUri);
 
-    const logDoc = await vscode.workspace.openTextDocument(logUri);
-    const lineCount = logDoc.lineCount;
-    const logEditor = await vscode.window.showTextDocument(logDoc);
-
-    // Position cursor near the end of the log.
-    const farLine = Math.max(0, lineCount - 2);
+    const farLine = Math.max(0, logEditor.document.lineCount - 2);
     const farPos = new vscode.Position(farLine, 0);
     logEditor.selection = new vscode.Selection(farPos, farPos);
 
-    // Apply a shortcut that might reload the log. This exercises the cursor
-    // clamping code at extension.ts via restoreCursor in src/lib/clamp.ts.
-    // If clamping is broken, this throws a RangeError.
     await assert.doesNotReject(
       Promise.resolve(
         vscode.commands.executeCommand("badjuju.log.applyShortcut"),
