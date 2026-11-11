@@ -203,6 +203,8 @@ Hotkey profile applied to `status.jujutsu`, `log.jujutsu`, `diff.jujutsu`, and `
 
 Unit tests for the pure helpers in `src/lib/` run inside the same Electron suite and finish in under a second.
 
+The suite runs against the VS Code version pinned as `VSCODE_VERSION` in `.vscode-test.mjs`, not the current stable release, so an upstream VS Code release can't break it. To move to a newer VS Code, bump that constant (and `@vscode/test-electron` if the new build needs it) and rerun `redo clients/vscode/test`. The test tooling requires Node.js 22 or newer.
+
 ## Building
 
 `redo clients/vscode/all` builds the extension with the server binary for the host platform.
