@@ -4,6 +4,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import {
   jj,
+  placeCursorOn,
   useIsolatedRepo,
   waitForActiveEditor,
   waitForDocText,
@@ -16,20 +17,6 @@ suite("E2E: client-only branching logic", () => {
   suiteSetup(() => {
     writeFileSync(join(ctx.repoPath, "branch-test.txt"), "content\n");
   });
-
-  /** Put the cursor at the start of the first line containing `needle`. */
-  function placeCursorOn(editor: vscode.TextEditor, needle: string): void {
-    const line = editor.document
-      .getText()
-      .split("\n")
-      .findIndex((l) => l.includes(needle));
-    assert.ok(
-      line >= 0,
-      `no line containing ${JSON.stringify(needle)} in:\n${editor.document.getText()}`,
-    );
-    const pos = new vscode.Position(line, 0);
-    editor.selection = new vscode.Selection(pos, pos);
-  }
 
   test("badjuju.refresh.open from the status buffer shows the current repo state", async () => {
     await vscode.commands.executeCommand("badjuju.status.open");
