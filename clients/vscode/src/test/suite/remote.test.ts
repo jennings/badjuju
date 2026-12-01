@@ -6,7 +6,6 @@ import { join } from "node:path";
 import type * as vscode from "vscode";
 import {
   jj,
-  quietPeriod,
   run,
   useIsolatedRepo,
   waitForActiveEditor,
@@ -112,18 +111,6 @@ suite("E2E: fetch and push", () => {
       )
     ).document.uri;
 
-  /**
-   * The server refreshes an open status buffer whenever a debounced (500ms)
-   * watcher sees an operation it didn't cause. The arrangement above ran jj
-   * from outside, so that refresh is still pending; if it landed after the
-   * command wrote its `MESSAGE:` prelude it would replace the message with a
-   * plain status. Let it fire (with no status buffer open it is a no-op)
-   * before running a command whose message the test asserts on. This is a
-   * product bug (#110); remove this wait when it is fixed.
-   */
-  const settleOpHeadWatcher = () =>
-    quietPeriod(800, "pending debounced op-head watcher refresh");
-
   test("badjuju.push.normal pushes the tracked bookmark and opens status", async () => {
     createPushableFeature();
     const commit = localCommitId("feature");
@@ -214,7 +201,6 @@ suite("E2E: fetch and push", () => {
         "feature work, reworded",
       ]);
 
-      await settleOpHeadWatcher();
       await run(command);
 
       assert.strictEqual(
@@ -278,7 +264,6 @@ suite("E2E: fetch and push", () => {
       join(scratch, "does-not-exist.git"),
     ]);
 
-    await settleOpHeadWatcher();
     await run("badjuju.fetch.run");
 
     const uri = await waitForStatus();
@@ -303,7 +288,6 @@ suite("E2E: fetch and push", () => {
         join(scratch, "does-not-exist.git"),
       ]);
 
-      await settleOpHeadWatcher();
       await run(command);
 
       const uri = await waitForStatus();

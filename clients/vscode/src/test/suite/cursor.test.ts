@@ -225,8 +225,15 @@ suite(
     const stub = useWindowStubs();
 
     /**
-     * Focus the status/log buffer (opening it if needed), wait until it lists
-     * `changeId`, and put the cursor on that commit's line.
+     * Focus the status/log buffer (opening it if needed), wait until it
+     * shows the repo's current state, and put the cursor on `changeId`'s
+     * line.
+     *
+     * "Lists `changeId`" alone isn't enough: the commits were made from the
+     * CLI, so the buffer may still show a render from partway through that
+     * setup, and the refresh replacing it can move the line under the
+     * cursor (the server then resolves the line the user now sees). Wait
+     * for the `@` row to be the current `@`.
      */
     async function focusBufferOn(
       buffer: Buffer,
@@ -245,10 +252,14 @@ suite(
         `${buffer} buffer`,
       );
       const needle = short(changeId);
+      const currentAt = new RegExp(
+        `^@\\s+${short(revOf(ctx.repoPath, "@"))} `,
+        "m",
+      );
       await waitForDocText(
         editor.document.uri,
-        (t) => t.includes(needle),
-        `${buffer} buffer lists ${needle}`,
+        (t) => t.includes(needle) && currentAt.test(t),
+        `${buffer} buffer shows the current @ and lists ${needle}`,
       );
       placeCursorOn(editor, needle);
     }
@@ -266,6 +277,10 @@ suite(
           const chain = { P, A, B, C };
 
           await focusBufferOn(buffer, B);
+          const shown = vscode.window.activeTextEditor;
+          const cursorLine = shown
+            ? `${shown.selection.active.line}: ${shown.document.lineAt(shown.selection.active.line).text}`
+            : "(no editor)";
           try {
             await row.run({
               repoPath: ctx.repoPath,
@@ -274,8 +289,9 @@ suite(
               cursorOn: (changeId) => focusBufferOn(buffer, changeId),
             });
           } catch (e) {
-            // Name the chain and show the resulting graph so a failure says
-            // which commit the command hit instead.
+            // Name the chain, the line the cursor was on, and the resulting
+            // graph with commit ids, so a failure says which commit the
+            // command hit instead.
             const names = Object.entries(chain)
               .map(([k, id]) => `${k}=${short(id)}`)
               .join(" ");
@@ -284,9 +300,10 @@ suite(
               "-r",
               "all()",
               "-T",
-              'change_id.short(8) ++ " " ++ description.first_line() ++ " " ++ bookmarks ++ "\\n"',
+              'change_id.short(8) ++ " " ++ commit_id.short(8) ++ " " ++ description.first_line() ++ " " ++ bookmarks ++ "\\n"',
             ]);
-            (e as Error).message += `\nChain: ${names}\nRepo:\n${graph}`;
+            (e as Error).message +=
+              `\nChain: ${names}\nCursor was on ${cursorLine}\nRepo:\n${graph}`;
             throw e;
           }
         });

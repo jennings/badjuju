@@ -2191,6 +2191,77 @@ fn lsp_apply_edit_suppressed_when_virtual_diffs_enabled() {
     );
 }
 
+/// A command's render must not be overwritten by an op-head-watcher render
+/// that started earlier and finished later (#110).
+///
+/// The watcher re-renders log.jujutsu with the revset it reads from disk.
+/// A wrapper `jj` makes that render slow for the old revset only and drops a
+/// marker when it starts, so the test can send `badjuju.log` with a new
+/// revset while the watcher is mid-render. Without serialization the
+/// watcher's stale write lands last and the log reverts to the old revset;
+/// in VS Code that showed up as a buffer snapping back to an earlier state.
+#[test]
+fn lsp_command_render_is_not_overwritten_by_in_flight_watcher_render() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    init_jj_repo(&repo);
+
+    const OLD_REVSET: &str = "@ | root()";
+    let marker = dir.path().join("slow-render-started");
+    let wrapper = dir.path().join("slow-jj");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = '{OLD_REVSET}' ]; then\n    touch '{}'\n    sleep 2\n  fi\ndone\nexec jj \"$@\"\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let root_uri = format!("file://{}", repo.display());
+    let mut session = LspSession::start(&repo);
+    session.initialize_with_options(
+        &root_uri,
+        serde_json::json!({ "virtualDiffs": true, "binaryPath": wrapper }),
+    );
+
+    let resp = session.execute_command_with_args("badjuju.log", serde_json::json!([OLD_REVSET]));
+    let log_uri = resp["result"].as_str().expect("log uri").to_string();
+    session.did_open(&log_uri, "jujutsu", &read_file(&log_uri));
+    std::fs::remove_file(&marker).unwrap();
+
+    // External operation: the watcher re-renders the open log with the
+    // revset on disk (OLD_REVSET), which the wrapper makes slow.
+    let out = Command::new("jj")
+        .args(["describe", "-m", "external"])
+        .current_dir(&repo)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !marker.exists() {
+        assert!(
+            Instant::now() < deadline,
+            "watcher never re-rendered the log"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let resp = session.execute_command_with_args("badjuju.log", serde_json::json!(["@"]));
+    assert!(resp.get("error").is_none(), "badjuju.log failed: {resp}");
+
+    // Let the slow watcher render finish (and any write it makes land).
+    std::thread::sleep(Duration::from_millis(2500));
+    let content = read_file(&log_uri);
+    assert!(
+        content.starts_with("REVSET: @\n"),
+        "the user's revset was overwritten by a stale watcher render:\n{content}"
+    );
+}
+
 #[test]
 fn lsp_squash_commit_does_not_rewrite_status_buffer() {
     // Source selection must signal pending state out-of-band (diagnostics +
