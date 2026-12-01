@@ -9,4 +9,6 @@ for f in *.el; do
   deps="$deps $f"
 done
 redo-ifchange ../../server/all $deps
-./scripts/test.sh
+# Run the E2E suite too, as CI does. Without this, `redo test` silently
+# skipped test-e2e.el and an E2E failure only ever showed up in CI.
+BADJUJU_E2E=1 ./scripts/test.sh

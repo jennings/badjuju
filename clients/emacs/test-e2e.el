@@ -186,26 +186,57 @@ writable, and contains the existing description."
           (should-not buffer-read-only)
           (should (string-match-p "init" (buffer-string))))))))
 
+(defun badjuju-e2e--change-id (rev)
+  "Return the 8-char change id of REV in `default-directory'."
+  (string-trim
+   (shell-command-to-string
+    (format "jj log --no-graph -r '%s' -T 'change_id.short(8)'" rev))))
+
+(defun badjuju-e2e--goto-stack-commit (change-id)
+  "Move point to CHANGE-ID's commit line in the STACK section."
+  (goto-char (point-min))
+  (search-forward "STACK:")
+  (search-forward change-id)
+  (beginning-of-line))
+
 (ert-deftest badjuju-e2e/squash-source-selection ()
   :tags '(:e2e)
-  "Squashing a commit into its parent on a linear history happy-pathes."
+  "`s' on a commit picks the squash source; `s' on another opens the window.
+Drives `badjuju.squash.commit' twice from the status buffer, exactly as
+the keybinding does, and checks the squash window names the commits the
+cursor was on."
   (badjuju-e2e--with-repo root
     (let ((default-directory root))
       ;; Build a 2-deep stack: parent (already there) then a child commit.
       (let ((rc (call-process "sh" nil nil nil "-c"
                               "jj new -m 'child' && echo more >> README")))
         (should (zerop rc)))
-      ;; Selecting the file at point should start a squash that doesn't error.
-      (badjuju-status)
-      (let ((buf (badjuju-e2e--wait-for-buffer
-                  (lambda ()
-                    (badjuju-e2e--find-buffer-with-name-matching
-                     "status\\.jujutsu")))))
-        (with-current-buffer buf
-          (let ((server (badjuju--ensure-server)))
-            (should server)
-            ;; Initial state: pending squash flag is nil.
-            (should-not badjuju--pending-squash)))))))
+      (let ((child (badjuju-e2e--change-id "@"))
+            (parent (badjuju-e2e--change-id "@-")))
+        (badjuju-status)
+        (let ((status (badjuju-e2e--wait-for-buffer
+                       (lambda ()
+                         (badjuju-e2e--find-buffer-with-name-matching
+                          "status\\.jujutsu")))))
+          (with-current-buffer status
+            (badjuju-e2e--wait-for-buffer
+             (lambda () (string-match-p child (buffer-string))))
+            (badjuju-e2e--goto-stack-commit child)
+            (badjuju--run-squash-commit))
+          (with-current-buffer status
+            (badjuju-e2e--goto-stack-commit parent)
+            (badjuju--run-squash-commit)))
+        (let ((squash (badjuju-e2e--wait-for-buffer
+                       (lambda ()
+                         (cl-find-if
+                          (lambda (b)
+                            (with-current-buffer b
+                              (derived-mode-p 'badjuju-squash-mode)))
+                          (buffer-list))))))
+          (with-current-buffer squash
+            (should (string-match-p (concat "^From: " child) (buffer-string)))
+            (should (string-match-p (concat "^To: +" parent) (buffer-string)))
+            (should (string-match-p "README" (buffer-string)))))))))
 
 (ert-deftest badjuju-e2e/eglot-init-options-roundtrip ()
   :tags '(:e2e)
