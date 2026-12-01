@@ -77,7 +77,17 @@ ON-ERROR receives the jsonrpc error plist (:code :message :data)."
    ((string-prefix-p "badjuju-diff://" uri) (find-file uri))
    ((string-prefix-p "badjuju-file://" uri) (find-file uri))
    ((string-prefix-p "file://"         uri)
-    (find-file (url-filename (url-generic-parse-url uri))))
+    (let* ((path (url-filename (url-generic-parse-url uri)))
+           (buf (find-buffer-visiting path)))
+      ;; The server may have rewritten the file since we last read it (the
+      ;; op-head watcher does so after any external jj command).  Revert an
+      ;; unmodified buffer quietly, as auto-revert-mode would a moment
+      ;; later, instead of letting `find-file' ask "Reread from disk?".
+      (when (and buf
+                 (not (buffer-modified-p buf))
+                 (not (verify-visited-file-modtime buf)))
+        (with-current-buffer buf (revert-buffer t t t)))
+      (find-file path)))
    (t
     (message "badjuju: unexpected URI %s" uri))))
 
