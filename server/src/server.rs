@@ -250,6 +250,11 @@ pub struct Backend {
     client: Client,
     state: Arc<RwLock<State>>,
     shutdown: Arc<tokio::sync::Notify>,
+    /// Held while a command, a save handler, or the op-head watcher reads
+    /// repo state and rewrites buffers. Without it, a watcher render that
+    /// started before a command could finish after it and overwrite the
+    /// command's fresh output with stale content (#110).
+    render_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Backend {
@@ -258,6 +263,7 @@ impl Backend {
             client,
             state: Arc::new(RwLock::new(State::default())),
             shutdown: Arc::new(tokio::sync::Notify::new()),
+            render_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -621,6 +627,7 @@ fn spawn_op_head_watcher(
     state: Arc<RwLock<State>>,
     client: Client,
     shutdown: Arc<tokio::sync::Notify>,
+    render_lock: Arc<tokio::sync::Mutex<()>>,
 ) {
     use notify_debouncer_mini::notify::RecursiveMode;
     use notify_debouncer_mini::{DebounceEventResult, new_debouncer};
@@ -665,6 +672,10 @@ fn spawn_op_head_watcher(
         loop {
             tokio::select! {
                 _ = watcher_fired.notified() => {
+                    // Taken before reading the op head: a command that is
+                    // running now finishes (and records its op as
+                    // self-caused) before we decide what to re-render.
+                    let _render = render_lock.lock().await;
                     let (jj, workspace) = {
                         let s = state.read().await;
                         match (s.jj(), s.workspace_root.clone()) {
@@ -1170,6 +1181,7 @@ impl LanguageServer for Backend {
                     Arc::clone(&self.state),
                     self.client.clone(),
                     Arc::clone(&self.shutdown),
+                    Arc::clone(&self.render_lock),
                 );
             }
         } else {
@@ -1650,6 +1662,7 @@ impl LanguageServer for Backend {
 
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
         let uri_str = params.text_document.uri.to_string();
+        let _render = self.render_lock.lock().await;
 
         let state = self.state.read().await;
         let (jj, workspace) = match (state.jj(), state.workspace_root.clone()) {
@@ -1807,16 +1820,23 @@ impl LanguageServer for Backend {
             })));
         }
 
-        let (jj, workspace, documents, virtual_diffs_enabled) = {
+        // Cursor arguments refer to the buffer text the client had when it
+        // sent this request. Snapshot it before waiting for the render lock:
+        // a watcher render that holds the lock can rewrite the buffer (and
+        // the client then syncs the new text) while we wait, and resolving
+        // the cursor line against that newer text would hit another commit.
+        let documents = self.state.read().await.documents.clone();
+
+        // Everything below reads repo state and rewrites buffers.
+        let _render = self.render_lock.lock().await;
+        let (jj, workspace, virtual_diffs_enabled) = {
             let state = self.state.read().await;
             let jj = state.jj().ok_or_else(Error::invalid_request)?;
             let workspace = state
                 .workspace_root
                 .clone()
                 .ok_or_else(Error::invalid_request)?;
-            let documents = state.documents.clone();
-            let virtual_diffs_enabled = state.virtual_diffs_enabled;
-            (jj, workspace, documents, virtual_diffs_enabled)
+            (jj, workspace, state.virtual_diffs_enabled)
         };
 
         match params.command.as_str() {
