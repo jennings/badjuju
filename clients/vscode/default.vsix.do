@@ -64,6 +64,8 @@ chmod +x "$stage/out/bin/$binary" 2>/dev/null || true
 
 # Stripping `scripts` skips the prepublish minify step, so minify here.
 git_commit=$(git -C ../.. rev-parse --short HEAD 2>/dev/null || echo unknown)
+redo-ifchange ../../version
+badjuju_version=$(tr -d '[:space:]' < ../../version)
 pnpm exec esbuild src/extension.ts \
   --bundle \
   --outfile="$stage/out/extension.js" \
@@ -71,15 +73,19 @@ pnpm exec esbuild src/extension.ts \
   --format=cjs \
   --platform=node \
   --minify \
-  "--define:__BADJUJU_COMMIT__=\"$git_commit\""
+  "--define:__BADJUJU_COMMIT__=\"$git_commit\"" \
+  "--define:__BADJUJU_VERSION__=\"$badjuju_version\""
 
 # vsce reads package.json from cwd; run it inside the per-platform stage.
-# $3 may be relative to our cwd, so resolve it before changing directory.
+# Resolve paths before changing directory: $3 may be relative, and pnpm 10
+# looks up binaries from the stage's own (dependency-less) package.json, so
+# `pnpm exec vsce` there fails with "Command vsce not found".
 case "$3" in
   /*) abs_out="$3" ;;
   *)  abs_out="$PWD/$3" ;;
 esac
-(cd "$stage" && pnpm exec vsce package --no-dependencies --target "$platform" --out "$abs_out")
+vsce="$PWD/node_modules/.bin/vsce"
+(cd "$stage" && "$vsce" package --no-dependencies --target "$platform" --out "$abs_out")
 
 # Remove the staged binary and any dev binary in out/bin so that running the
 # extension locally falls back to the system badjuju binary rather than a
