@@ -114,7 +114,8 @@ Keys are listed as typed: `S` means <kbd>Shift</kbd>+<kbd>S</kbd>, and
 | `u` | Unsquash file at cursor |
 | `U` | Undo |
 | `a` | Abandon commit at cursor |
-| `Enter` | Go to definition (open file / diff) |
+| `Enter` | Visit file at cursor (go to definition) — working-tree file on `@`, read-only snapshot otherwise; commit rows open the diff |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `Tab` | Toggle fold |
 | `q` | Close |
 | `?` | Help |
@@ -138,7 +139,8 @@ not bound in VS Code yet; see
 | `x` | Cancel pending operation (squash or rebase) |
 | `U` | Undo |
 | `a` | Abandon commit at cursor |
-| `Enter` | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `Enter` | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor (go to definition) |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `q` | Close |
 | `?` | Help |
 
@@ -147,7 +149,8 @@ not bound in VS Code yet; see
 | Key | Action |
 | --- | ------ |
 | `R` | Refresh |
-| `Enter` | Go to definition |
+| `Enter` | Visit file at cursor (go to definition) |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `q` | Close |
 | `?` | Help |
 
@@ -199,7 +202,8 @@ navigation. Chorded sub-actions are typed after the doubled prefix
 | `u u` | Unsquash file at cursor |
 | `U U` | Undo |
 | `a a` | Abandon commit at cursor |
-| `Enter` | Go to definition |
+| `Enter` | Visit file at cursor (go to definition) — working-tree file on `@`, read-only snapshot otherwise; commit rows open the diff |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `Tab` | Toggle fold (Normal mode) |
 | `q` | Close |
 | `?` | Help |
@@ -227,7 +231,8 @@ immediately, so binding `d` would make the `d d` chord unreachable; use
 | `x` | Cancel pending operation |
 | `U U` | Undo |
 | `a a` | Abandon commit at cursor |
-| `Enter` | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `Enter` | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor (go to definition) |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `q` | Close |
 | `?` | Help |
 

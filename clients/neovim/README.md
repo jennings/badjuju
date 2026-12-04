@@ -205,6 +205,8 @@ Inspired by Magit/Lazygit conventions.
 | `a`      | Abandon commit at cursor                           |
 | `u`      | Undo (`:JJUndo`)                                   |
 | `=`      | Toggle `--stat` rendering in STACK section         |
+| `<CR>`   | Visit file / diff at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window                                       |
 | `?`      | Show key binding help                              |
 
@@ -219,7 +221,8 @@ Inspired by Magit/Lazygit conventions.
 | `d`      | Describe commit at cursor in a split                   |
 | `D`      | Diff commit at cursor in a split                       |
 | `a`      | Abandon commit at cursor                               |
-| `<CR>`   | Apply revset shortcut on cursor line (no-op elsewhere) |
+| `<CR>`   | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window                                           |
 | `?`      | Show key binding help                                  |
 #### `diff.jujutsu`
@@ -227,8 +230,17 @@ Inspired by Magit/Lazygit conventions.
 | Key      | Action                                            |
 | -------- | ------------------------------------------------- |
 | `R`      | Refresh (re-runs `jj diff` for the same revision) |
+| `<CR>`   | Visit file at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window                                      |
 | `?`      | Show key binding help                             |
+
+`<CR>` opens the editable working-tree file when the cursor's revision is `@`,
+and a read-only snapshot pinned to that commit otherwise (the old side on `-`
+lines or deleted files). `<C-CR>` always opens the working-tree file, following
+the line through changes made since that revision. Many terminals can't
+distinguish `<C-CR>` from `<CR>`; if `<C-CR>` behaves like `<CR>`, use `gri`
+(Neovim 0.11+'s default mapping for `vim.lsp.buf.implementation()`) instead.
 
 #### `describe.jujutsu`
 
@@ -271,6 +283,8 @@ require('badjuju').setup({ keymapProfile = 'vim' })
 | `UU` | Unsquash file at cursor from parent into child |
 | `aa` | Abandon commit at cursor                       |
 | `=`  | Toggle `--stat` rendering in STACK section     |
+| `<CR>` | Visit file / diff at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`  | Close window                                   |
 | `?`  | Show key binding help                          |
 
@@ -285,7 +299,8 @@ require('badjuju').setup({ keymapProfile = 'vim' })
 | `dd`     | Describe commit at cursor in a split   |
 | `D`      | Diff commit at cursor in a split       |
 | `aa`     | Abandon commit at cursor               |
-| `<CR>`   | Apply revset shortcut on cursor line   |
+| `<CR>`   | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window                           |
 | `?`      | Show key binding help                  |
 

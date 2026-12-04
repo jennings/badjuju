@@ -132,8 +132,9 @@ for a popup of active bindings in the current buffer.
 | `L` | Open log |
 | `R` | Refresh |
 | `TAB` | Toggle fold at cursor |
-| `RET` | Go to definition |
-| `gd` | Go to definition |
+| `RET` | Visit file at cursor (editable working-tree file on `@`, read-only snapshot otherwise; commit rows open the diff) |
+| `C-<return>` | Visit the working-tree file at cursor (`eglot-find-implementation`) |
+| `gd` | Go to definition (same as `RET`) |
 | `?` | Show help popup |
 | `q` | Bury buffer |
 
@@ -165,8 +166,9 @@ eglot-managed buffers).
 | `x` | Cancel pending squash or rebase |
 | `b` | Bookmark manager |
 | `R` | Refresh |
-| `RET` | Apply revset shortcut on a `JJ:` line / go to definition |
-| `gd` | Go to definition |
+| `RET` | Apply revset shortcut on a `JJ:` line / visit file or diff at cursor |
+| `C-<return>` | Visit the working-tree file at cursor (`eglot-find-implementation`) |
+| `gd` | Go to definition (same as `RET`) |
 | `?` | Show help popup |
 | `q` | Bury buffer |
 
@@ -175,7 +177,8 @@ eglot-managed buffers).
 | Key | Action |
 | --- | ------ |
 | `R` | Refresh |
-| `RET` / `gd` | Go to definition |
+| `RET` / `gd` | Visit file at cursor (go to definition) |
+| `C-<return>` | Visit the working-tree file at cursor (`eglot-find-implementation`) |
 | `?` | Show help popup |
 | `q` | Bury buffer |
 
@@ -189,7 +192,7 @@ eglot-managed buffers).
 | `A` | Deselect all changes |
 | `u` | Undo |
 | `TAB` | Toggle fold |
-| `gd` | Go to definition |
+| `gd` | Go to definition (visit file at cursor) |
 | `?` | Show help popup |
 | `q` | Bury buffer |
 

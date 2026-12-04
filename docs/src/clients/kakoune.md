@@ -142,6 +142,8 @@ user-mode. The bindings below use the **magit** profile (default).
 | `S` | Squash file at cursor into parent |
 | `u` | Unsquash file at cursor |
 | `x` | Cancel pending operation |
+| `<ret>` | Visit file / diff at cursor (`lsp-definition`) — editable file on `@`, read-only snapshot otherwise |
+| `i` | Visit the working-tree file at cursor (`lsp-implementation`) |
 | `q` | Close buffer |
 | `b` | Bookmark… (chord) |
 | `r` | Rebase… (chord) |
@@ -161,6 +163,8 @@ user-mode. The bindings below use the **magit** profile (default).
 | `D` | Diff commit at cursor (pinned) |
 | `s` | Select squash source/dest (two-step) |
 | `x` | Cancel pending operation |
+| `<ret>` | Visit file / diff at cursor (`lsp-definition`) — editable file on `@`, read-only snapshot otherwise |
+| `i` | Visit the working-tree file at cursor (`lsp-implementation`) |
 | `q` | Close buffer |
 | `b` | Bookmark… (chord) |
 | `r` | Rebase… (chord) |
@@ -172,8 +176,16 @@ user-mode. The bindings below use the **magit** profile (default).
 | Key | Action |
 | --- | ------ |
 | `R` | Refresh |
+| `<ret>` | Visit file at cursor (`lsp-definition`) |
+| `i` | Visit the working-tree file at cursor (`lsp-implementation`) |
 | `q` | Close buffer |
 | `?` | Show key binding help |
+
+`<space><ret>` opens the file at the cursor's revision (the editable
+working-tree file on `@`, otherwise a read-only snapshot copied under
+`.jj/badjuju/blobs/`; the old side on `-` lines). `<space>i` always opens the
+working-tree file. The `vim` profile has the same two keys. See [Visiting
+files](../reference/status-buffer.md#visiting-files).
 
 ### `magit` profile — squash window
 
@@ -258,6 +270,8 @@ set-option global badjuju_keymap_profile vim
 | `RR` | Refresh |
 | `qq` | Close buffer |
 | `x` / `xx` | Cancel pending operation |
+| `<ret>` | Visit file / diff at cursor (`lsp-definition`) |
+| `i` | Visit the working-tree file at cursor (`lsp-implementation`) |
 | `bb` + c/m/d/t/f | Bookmark chord |
 | `rr` + s/r/b/o/A/B | Rebase chord |
 | `cc` + w/n | Commit transient chord |

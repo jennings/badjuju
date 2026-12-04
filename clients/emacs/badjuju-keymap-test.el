@@ -52,6 +52,15 @@
   (should (eq (lookup-key badjuju-diff-mode-map (kbd "q"))
               #'bury-buffer)))
 
+(ert-deftest badjuju-keymap-test/C-RET-is-find-implementation ()
+  "C-RET visits the working-copy file (textDocument/implementation) in the
+status, log, and diff buffers, like Magit's `magit-diff-visit-worktree-file'."
+  (dolist (map (list badjuju-status-mode-map
+                     badjuju-log-mode-map
+                     badjuju-diff-mode-map))
+    (should (eq (lookup-key map (kbd "C-<return>"))
+                #'eglot-find-implementation))))
+
 (ert-deftest badjuju-keymap-test/squash-u-is-undo ()
   (should (eq (lookup-key badjuju-squash-mode-map (kbd "u"))
               #'badjuju-undo)))

@@ -70,7 +70,8 @@ Inspired by Magit/Lazygit conventions.
 | `u`                                   | Unsquash file at cursor from parent into child               |
 | `U`                                   | Undo                                                         |
 | `a`                                   | Abandon commit at cursor                                     |
-| `Enter`                               | Go to definition                                             |
+| `Enter`                               | Visit file at cursor (go to definition): working-tree file on `@`, read-only snapshot otherwise; commit rows open the diff |
+| `Ctrl+Enter`                          | Visit the working-tree file at cursor (go to implementation) |
 | `Tab`                                 | Toggle fold                                                  |
 | `q`                                   | Close window                                                 |
 | `?`                                   | Show key binding help                                        |
@@ -92,7 +93,8 @@ Inspired by Magit/Lazygit conventions.
 | `x`                                   | Cancel pending operation (squash or rebase)                       |
 | `U`                                   | Undo                                                              |
 | `a`                                   | Abandon commit at cursor                                          |
-| `Enter`                               | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `Enter`                               | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor (go to definition) |
+| `Ctrl+Enter`                          | Visit the working-tree file at cursor (go to implementation) |
 | `q`                                   | Close window                                                      |
 | `?`                                   | Show key binding help                                             |
 
@@ -101,7 +103,8 @@ Inspired by Magit/Lazygit conventions.
 | Key     | Action                |
 | ------- | --------------------- |
 | `R`     | Refresh               |
-| `Enter` | Go to definition      |
+| `Enter` | Visit file at cursor (go to definition) |
+| `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
 | `q`     | Close window          |
 | `?`     | Show key binding help |
 
@@ -153,7 +156,8 @@ Inspired by Fugitive-style bindings. Most actions use doubled letters (`n n`, `d
 | `u u`                                           | Unsquash file at cursor from parent into child               |
 | `U U`                                           | Undo                                                         |
 | `a a`                                           | Abandon commit at cursor                                     |
-| `Enter`                                         | Go to definition                                             |
+| `Enter`                                         | Visit file at cursor (go to definition): working-tree file on `@`, read-only snapshot otherwise; commit rows open the diff |
+| `Ctrl+Enter`                                    | Visit the working-tree file at cursor (go to implementation) |
 | `Tab`                                           | Toggle fold (Normal mode)                                    |
 | `q`                                             | Close window                                                 |
 | `?`                                             | Show key binding help                                        |
@@ -176,7 +180,8 @@ Two entries in the `?` help are not bound in VS Code: `l f` (log for file at cur
 | `x`                                             | Cancel pending operation (squash or rebase)                       |
 | `U U`                                           | Undo                                                              |
 | `a a`                                           | Abandon commit at cursor                                          |
-| `Enter`                                         | Apply revset shortcut on a `JJ:` line, otherwise go to definition |
+| `Enter`                                         | Apply revset shortcut on a `JJ:` line, otherwise visit file / diff at cursor (go to definition) |
+| `Ctrl+Enter`                                    | Visit the working-tree file at cursor (go to implementation) |
 | `q`                                             | Close window                                                      |
 | `?`                                             | Show key binding help                                             |
 

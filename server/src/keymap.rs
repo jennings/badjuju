@@ -223,11 +223,21 @@ static MAGIT_ENTRIES: &[KeymapEntry] = &[
         windows: &["status", "log"],
     },
     // RET — context-dispatched: apply revset shortcut on JJ: shortcut lines
-    // (log buffer only), otherwise invoke textDocument/definition at point.
+    // (log buffer only), otherwise invoke textDocument/definition at point:
+    // file/hunk rows visit the file (the editable working-tree file at @, a
+    // snapshot elsewhere, the old side on `-` rows); commit rows open the diff.
     KeymapEntry {
         key: "RET",
         action: "(editor)",
-        description: "apply revset shortcut / goto definition",
+        description: "apply revset shortcut / visit file or diff at cursor",
+        windows: &["status", "log", "diff"],
+    },
+    // Ctrl-RET — textDocument/implementation: always the working-tree file,
+    // with the line followed from the cursor's revision to @.
+    KeymapEntry {
+        key: "Ctrl-RET",
+        action: "(editor)",
+        description: "visit working-copy file at cursor",
         windows: &["status", "log", "diff"],
     },
     // All main windows
@@ -523,7 +533,14 @@ static VIM_ENTRIES: &[KeymapEntry] = &[
     KeymapEntry {
         key: "RET",
         action: "(editor)",
-        description: "apply revset shortcut / goto definition",
+        description: "apply revset shortcut / visit file or diff at cursor",
+        windows: &["status", "log", "diff"],
+    },
+    // Ctrl-RET — textDocument/implementation: always the working-tree file.
+    KeymapEntry {
+        key: "Ctrl-RET",
+        action: "(editor)",
+        description: "visit working-copy file at cursor",
         windows: &["status", "log", "diff"],
     },
     // Fold toggle
@@ -675,7 +692,7 @@ mod tests {
     #[test]
     fn magit_diff_has_refresh_close_help() {
         let keys = keys_for(&KeymapProfile::Magit, "diff");
-        for key in ["R", "q", "?", "RET"] {
+        for key in ["R", "q", "?", "RET", "Ctrl-RET"] {
             assert!(
                 has_key_prefix(&keys, key),
                 "missing key `{key}` in magit diff: {keys:?}"
@@ -915,19 +932,22 @@ mod vscode_drift {
 
     /// keymap.rs key notation -> VS Code chord string.
     /// `L` -> `shift+l`, `?` -> `shift+/`, `Ctrl-c Ctrl-c` -> `ctrl+c ctrl+c`,
-    /// `Tab` -> `tab`, `RET` -> `enter`, vim `uu` -> `u u`, `UU` ->
-    /// `shift+u shift+u`, `bb c` -> `b b c`.
+    /// `Tab` -> `tab`, `RET` -> `enter`, `Ctrl-RET` -> `ctrl+enter`, vim
+    /// `uu` -> `u u`, `UU` -> `shift+u shift+u`, `bb c` -> `b b c`.
     fn keymap_key_to_vscode(key: &str) -> String {
         let mut chords: Vec<String> = Vec::new();
         for token in key.split_whitespace() {
-            if token == "Tab" {
-                chords.push("tab".to_string());
-            } else if token == "RET" {
-                chords.push("enter".to_string());
-            } else if let Some(rest) = token.strip_prefix("Ctrl-") {
-                chords.push(format!("ctrl+{}", rest.to_ascii_lowercase()));
-            } else {
-                chords.extend(token.chars().map(single_key));
+            let (ctrl, base) = match token.strip_prefix("Ctrl-") {
+                Some(rest) => ("ctrl+", rest),
+                None => ("", token),
+            };
+            match base {
+                "Tab" => chords.push(format!("{ctrl}tab")),
+                "RET" => chords.push(format!("{ctrl}enter")),
+                _ if !ctrl.is_empty() => {
+                    chords.push(format!("{ctrl}{}", base.to_ascii_lowercase()))
+                }
+                _ => chords.extend(base.chars().map(single_key)),
             }
         }
         chords.join(" ")
@@ -1048,6 +1068,7 @@ mod vscode_drift {
                 ("Tab", _) => t("editor.toggleFold"),
                 ("RET", "diff") => t("editor.action.revealDefinition"),
                 ("RET", _) => t("badjuju.ret.dispatch"),
+                ("Ctrl-RET", _) => t("editor.action.goToImplementation"),
                 _ => Err("no VS Code command known for this `(editor)` entry".to_string()),
             },
             other => Err(format!(
@@ -1275,6 +1296,7 @@ mod vscode_drift {
             ("Ctrl-c Ctrl-k", "ctrl+c ctrl+k"),
             ("Tab", "tab"),
             ("RET", "enter"),
+            ("Ctrl-RET", "ctrl+enter"),
             ("uu", "u u"),
             ("UU", "shift+u shift+u"),
             ("bb c", "b b c"),

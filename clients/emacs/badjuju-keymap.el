@@ -16,6 +16,8 @@
 ;;   f       fetch             p   push        P   push --force
 ;;   L       log (status only) q   bury        TAB fold toggle
 ;;   ?       help popup
+;;   RET     visit file (editable at @) / open diff / apply revset shortcut
+;;   C-RET   visit working-copy file at cursor
 ;;   c       commit transient  =   diff (same as d)
 ;;
 ;; Code actions intentionally do NOT have a default binding here — use
@@ -25,7 +27,7 @@
 ;; Diff buffers (#39):
 ;;   g / R   refresh           q   bury
 ;;   ?       help popup
-;;   gd      goto definition
+;;   RET     visit file at cursor  C-RET  visit working-copy file
 ;;
 ;; Squash buffers (#41):
 ;;   s   toggle hunk/file      a   select all     A   select none
@@ -201,7 +203,9 @@ When the server returns RequiresParentSelection, prompt to pick the parent."
   ;; Code actions intentionally unbound here — use `M-x eglot-code-actions'.
   ;; xref-find-definitions: available via RET (below) and the global M-. binding.
   ;; `gd' (vim-style) can't coexist with `g' as a non-prefix command.
-  (define-key map (kbd "RET")     #'xref-find-definitions))
+  (define-key map (kbd "RET")     #'xref-find-definitions)
+  ;; Magit's `magit-diff-visit-worktree-file': textDocument/implementation.
+  (define-key map (kbd "C-<return>") #'eglot-find-implementation))
 
 (let ((map badjuju-log-mode-map))
   ;; Navigation / refresh
@@ -238,7 +242,8 @@ When the server returns RequiresParentSelection, prompt to pick the parent."
   ;; Code actions intentionally unbound here — use `M-x eglot-code-actions'.
   ;; xref-find-definitions: available via the global M-. binding.
   ;; `gd' (vim-style) can't coexist with `g' as a non-prefix command.
-  (define-key map (kbd "RET")     #'badjuju--ret-dispatch))
+  (define-key map (kbd "RET")     #'badjuju--ret-dispatch)
+  (define-key map (kbd "C-<return>") #'eglot-find-implementation))
 
 (let ((map badjuju-diff-mode-map))
   (define-key map (kbd "g")     #'badjuju-refresh)
@@ -248,7 +253,8 @@ When the server returns RequiresParentSelection, prompt to pick the parent."
   ;; Code actions intentionally unbound here — use `M-x eglot-code-actions'.
   ;; xref-find-definitions: available via RET (below) and the global M-. binding.
   ;; `gd' (vim-style) can't coexist with `g' as a non-prefix command.
-  (define-key map (kbd "RET")   #'xref-find-definitions))
+  (define-key map (kbd "RET")   #'xref-find-definitions)
+  (define-key map (kbd "C-<return>") #'eglot-find-implementation))
 
 ;;; Squash & hunk-edit keymaps (#41)
 

@@ -62,8 +62,18 @@ must be on a commit row (one of the lines emitted by `jj log`).
 
 `Enter` on a `JJ:` line is special-cased to apply the shortcut. Some
 clients (Neovim/VS Code with the `magit` profile, Emacs) also
-fall back to go-to-definition on `Enter` when the cursor isn't on a
-shortcut line.
+fall back to visiting the file or diff under the cursor on `Enter`
+when the cursor isn't on a shortcut line.
+
+### Visiting files
+
+With `--stat` enabled, file rows under a commit are visitable. `RET`
+opens the file at that commit: the editable working-tree file if the
+commit is `@`, a read-only snapshot pinned to that commit otherwise
+(old side for deleted files). `C-RET` always opens the working-tree
+file, following the line through any changes made since that commit.
+On a commit-header row, `RET` opens the change diff. See [Visiting
+files](./status-buffer.md#visiting-files) for the full behavior.
 
 ## Auto-refresh
 

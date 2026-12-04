@@ -56,6 +56,10 @@ map global badjuju-vim b ': enter-user-mode badjuju-vim-b<ret>'
 map global badjuju-vim r ': enter-user-mode badjuju-vim-r<ret>'
 map global badjuju-vim c ': enter-user-mode badjuju-vim-c<ret>'
 map global badjuju-vim x ': JJCancel<ret>' -docstring 'cancel (also xx)'
+map global badjuju-vim <ret> ': lsp-definition<ret>' \
+    -docstring 'visit file (editable at @) or diff at cursor'
+map global badjuju-vim i ': lsp-implementation<ret>' \
+    -docstring 'visit working-copy file at cursor'
 
 # --- Second-letter bindings: double the key to fire the action --------------
 

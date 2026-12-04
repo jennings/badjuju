@@ -418,10 +418,19 @@ impl Backend {
         Ok(TextDocumentContentResult { text })
     }
 
-    /// Resolve `target.revision` to a commit-id and produce a goto-definition
-    /// location that opens the source file at that commit-id. Picks virtual
-    /// (`badjuju-file://`) vs disk (`file://` under `.jj/badjuju/blobs/`)
-    /// delivery based on the client's `virtualDiffs` capability.
+    /// `RET` on a file row / hunk row, modelled on Magit's
+    /// `magit-diff-visit-file`:
+    ///
+    /// - `-` row, or a file the revision deleted → the old side (`<rev>-`)
+    ///   at the old-side line. Merge commits have no single old side, so
+    ///   they fall back to the new side.
+    /// - Revision is the working-copy commit → the editable working-tree
+    ///   file at the new-side line.
+    /// - Any other revision → a read-only snapshot pinned to its commit-id.
+    ///
+    /// Snapshots are virtual (`badjuju-file://`) or materialized under
+    /// `.jj/badjuju/blobs/` depending on the client's `virtualDiffs`
+    /// capability.
     async fn open_file_at_revision(
         &self,
         target: &cursor::FileCursorTarget,
@@ -434,37 +443,67 @@ impl Backend {
             }
         };
 
-        let commit_id = match jj.commit_id_of(&target.revision) {
-            Ok(id) => id,
-            Err(_) => return Ok(None),
+        let Ok(info) = jj.revision_info(&target.revision) else {
+            return Ok(None);
+        };
+        let working_tree_path = workspace.join(&target.path);
+        let new_side_exists = if info.is_working_copy {
+            working_tree_path.exists()
+        } else {
+            jj.file_exists(&target.path, &info.commit_id)
+                .unwrap_or(false)
         };
 
-        let blob_uri = if virtual_diffs_enabled {
-            commands::file_blob_uri_virtual(&jj, &commit_id, &target.path)
-        } else {
-            commands::file_blob_with_path(&jj, &workspace, &commit_id, &target.path)
+        let blob_location = |commit_id: &str, path: &str, line: Option<u32>| {
+            let blob_uri = if virtual_diffs_enabled {
+                commands::file_blob_uri_virtual(&jj, commit_id, path)
+            } else {
+                commands::file_blob_with_path(&jj, &workspace, commit_id, path)
+            };
+            let Ok(blob_uri) = blob_uri else {
+                return Ok(None);
+            };
+            let uri = Url::parse(&blob_uri).map_err(|_| lsp_err("bad file-blob URI"))?;
+            Ok(Some(GotoDefinitionResponse::Scalar(location_at_line(
+                uri, line,
+            ))))
         };
-        let blob_uri = match blob_uri {
-            Ok(u) => u,
-            Err(_) => return Ok(None),
-        };
-        let target_uri = Url::parse(&blob_uri).map_err(|_| lsp_err("bad file-blob URI"))?;
-        let line_idx = target
-            .line_in_file
-            .map(|n| n.saturating_sub(1))
-            .unwrap_or(0);
-        let position = Position {
-            line: line_idx,
-            character: 0,
-        };
-        let location = Location {
-            uri: target_uri,
-            range: Range {
-                start: position,
-                end: position,
-            },
-        };
-        Ok(Some(GotoDefinitionResponse::Scalar(location)))
+
+        if target.on_minus_line || !new_side_exists {
+            if let [parent] = info.parent_commit_ids.as_slice() {
+                return blob_location(parent, &target.old_path, target.line_in_old_file);
+            }
+            if !new_side_exists {
+                return Ok(None);
+            }
+        }
+
+        if info.is_working_copy {
+            let uri = Url::from_file_path(&working_tree_path)
+                .map_err(|_| lsp_err(format!("bad path: {}", working_tree_path.display())))?;
+            return Ok(Some(GotoDefinitionResponse::Scalar(location_at_line(
+                uri,
+                target.line_in_file,
+            ))));
+        }
+
+        blob_location(&info.commit_id, &target.path, target.line_in_file)
+    }
+}
+
+/// A zero-width location at the start of the 1-indexed `line` (line 1 when
+/// `None`).
+fn location_at_line(uri: Url, line: Option<u32>) -> Location {
+    let position = Position {
+        line: line.map_or(0, |n| n.saturating_sub(1)),
+        character: 0,
+    };
+    Location {
+        uri,
+        range: Range {
+            start: position,
+            end: position,
+        },
     }
 }
 
@@ -1372,7 +1411,7 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        // File rows / hunk rows: open the file pinned to the viewed commit-id.
+        // File rows / hunk rows: visit the file (see `open_file_at_revision`).
         if let Some(target) = cursor::file_target_at_line(&content, line, kind) {
             return self.open_file_at_revision(&target).await;
         }
@@ -1444,11 +1483,11 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        let workspace = {
+        let (jj, workspace) = {
             let state = self.state.read().await;
-            match state.workspace_root.clone() {
-                Some(root) => root,
-                None => return Ok(None),
+            match (state.jj(), state.workspace_root.clone()) {
+                (Some(jj), Some(root)) => (jj, root),
+                _ => return Ok(None),
             }
         };
 
@@ -1464,24 +1503,25 @@ impl LanguageServer for Backend {
             )));
         }
 
+        // `C-RET` (Magit's `magit-diff-visit-worktree-file`): the line number
+        // belongs to `<rev>`; follow it through everything that changed in
+        // this file between `<rev>` and the working copy.
+        let line_in_working_copy =
+            target
+                .line_in_file
+                .map(|line| match jj.revision_info(&target.revision) {
+                    Ok(info) if !info.is_working_copy => jj
+                        .diff_file_from_to_git(&info.commit_id, "@", &target.path)
+                        .map(|diff| cursor::remap_line_through_diff(&diff, line))
+                        .unwrap_or(line),
+                    _ => line,
+                });
+
         let target_uri = Url::from_file_path(&abs)
             .map_err(|_| lsp_err(format!("bad path: {}", abs.display())))?;
-        let line_idx = target
-            .line_in_file
-            .map(|n| n.saturating_sub(1))
-            .unwrap_or(0);
-        let position = Position {
-            line: line_idx,
-            character: 0,
-        };
-        let location = Location {
-            uri: target_uri,
-            range: Range {
-                start: position,
-                end: position,
-            },
-        };
-        Ok(Some(request::GotoImplementationResponse::Scalar(location)))
+        Ok(Some(request::GotoImplementationResponse::Scalar(
+            location_at_line(target_uri, line_in_working_copy),
+        )))
     }
 
     async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {

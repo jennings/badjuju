@@ -144,6 +144,8 @@ Two built-in profiles, plus `"none"` to disable defaults. Set
 | `U`      | Undo |
 | `x`      | Cancel pending operation (squash or rebase) |
 | `=`      | Diff (alias for `d`) |
+| `<CR>`   | Visit file / diff at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window |
 | `?`      | Show key binding help |
 
@@ -169,7 +171,8 @@ Two built-in profiles, plus `"none"` to disable defaults. Set
 | `U`      | Undo |
 | `x`      | Cancel pending operation (squash or rebase) |
 | `=`      | Diff (alias for `d`) |
-| `<CR>`   | Apply revset shortcut on cursor line |
+| `<CR>`   | Apply revset shortcut on cursor line; otherwise visit file / diff at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window |
 | `?`      | Show key binding help |
 
@@ -180,6 +183,15 @@ Two built-in profiles, plus `"none"` to disable defaults. Set
 | `R`      | Refresh (re-runs `jj diff`) |
 | `q`      | Close window |
 | `?`      | Show key binding help |
+| `<CR>`   | Visit file at cursor (`vim.lsp.buf.definition()`) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
+
+`<CR>` opens the editable working-tree file when the cursor's revision is
+`@`, and a read-only snapshot pinned to that commit otherwise (the old side
+on `-` lines). `<C-CR>` always opens the working-tree file. Many terminals
+can't distinguish `<C-CR>` from `<CR>`; if `<C-CR>` behaves like `<CR>`, use
+`gri` (Neovim 0.11+'s default mapping for `vim.lsp.buf.implementation()`)
+instead. See [Visiting files](../reference/status-buffer.md#visiting-files).
 
 #### `describe.jujutsu`
 
@@ -221,6 +233,8 @@ navigation:
 | `ff` | Git fetch |
 | `pp` | Git push |
 | `PP` | Git push --force-with-lease |
+| `<CR>` | Visit file / diff at cursor (log: apply revset shortcut on a `JJ:` line) |
+| `<C-CR>` / `gri` | Visit the working-tree file at cursor (see the `<C-CR>` terminal note above) |
 
 Enable with:
 

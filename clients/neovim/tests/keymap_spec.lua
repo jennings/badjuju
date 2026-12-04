@@ -260,6 +260,21 @@ describe('keymap.setup_for_buffer', function()
     assert.are.equal(vim.lsp.buf.definition, m.callback, 'gd should invoke vim.lsp.buf.definition')
   end)
 
+  it('installs <C-CR> → vim.lsp.buf.implementation on status, log, and diff buffers', function()
+    for _, relative in ipairs({
+      '.jj/badjuju/status.jujutsu',
+      '.jj/badjuju/log.jujutsu',
+      '.jj/badjuju/diff.jujutsu',
+      '.jj/badjuju/diff-change-abcdef.jujutsu',
+    }) do
+      local buf = open_named(relative)
+      local found, m = has_buffer_map(buf, '<C-CR>')
+      assert.is_true(found, 'expected <C-CR> map on ' .. relative)
+      assert.are.equal(vim.lsp.buf.implementation, m.callback,
+        '<C-CR> should invoke vim.lsp.buf.implementation on ' .. relative)
+    end
+  end)
+
   it('does NOT install gd on describe.jujutsu', function()
     local buf = open_named('.jj/badjuju/describe.jujutsu')
     local found = has_buffer_map(buf, 'gd')

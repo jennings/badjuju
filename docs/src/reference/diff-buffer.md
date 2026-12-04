@@ -63,7 +63,12 @@ The diff buffer has a minimal key map:
 | `q` | Close window |
 | `?` | Show key binding help |
 
-Emacs additionally maps `RET` / `gd` to go-to-definition. Code
+`RET` / `C-RET` visit the file at the cursor: `RET` opens the file at
+the diffed revision (the editable working-tree file if it's `@`, a
+read-only snapshot otherwise; on `-` lines, the old side), and
+`C-RET` always opens the working-tree file. Key names vary by client;
+see [Visiting files](./status-buffer.md#visiting-files) for the full
+behavior. Code
 actions intentionally have no badjuju-specific binding in any client —
 use your editor's native binding (`M-x eglot-code-actions` in Emacs,
 `vim.lsp.buf.code_action` in Neovim, `Cmd+.` / `Ctrl+.` in VS Code).

@@ -1687,55 +1687,117 @@ fn lsp_goto_definition_on_commit_line_opens_diff() {
     );
 }
 
+fn jj_ok(dir: &Path, args: &[&str]) {
+    let out = Command::new("jj")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "jj {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn commit_id_of(dir: &Path, rev: &str) -> String {
+    let out = Command::new("jj")
+        .args(["log", "-r", rev, "--no-graph", "--template", "commit_id"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// Start a session, render status.jujutsu, and open it. Returns the session,
+/// the status URI and its content.
+fn open_status(dir: &Path, virtual_diffs: bool) -> (LspSession, String, String) {
+    let root_uri = format!("file://{}", dir.display());
+    let mut session = LspSession::start(dir);
+    if virtual_diffs {
+        session.initialize_with_options(&root_uri, serde_json::json!({ "virtualDiffs": true }));
+    } else {
+        session.initialize(&root_uri);
+    }
+    let status_uri = session.execute_command("badjuju.status");
+    let status_content = read_file(&status_uri);
+    session.did_open(&status_uri, "jujutsu", &status_content);
+    (session, status_uri, status_content)
+}
+
+/// 0-indexed line of the first row equal to `row` below the status-buffer
+/// section whose header starts with `section` (`"WORKING COPY CHANGES"` or
+/// `"PARENT CHANGES"`).
+fn row_in_section(content: &str, section: &str, row: &str) -> usize {
+    let lines: Vec<&str> = content.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.starts_with(section))
+        .unwrap_or_else(|| panic!("no {section} section in:\n{content}"));
+    lines[start..]
+        .iter()
+        .position(|l| *l == row)
+        .map(|i| start + i)
+        .unwrap_or_else(|| panic!("no {row:?} row under {section} in:\n{content}"))
+}
+
+/// Send `method` (`textDocument/definition` or `textDocument/implementation`)
+/// at `line` and return `(target_uri, 0-indexed target line)`.
+fn goto(session: &mut LspSession, method: &str, uri: &str, line: usize) -> (String, u64) {
+    let resp = session.request(
+        method,
+        serde_json::json!({
+            "textDocument": { "uri": uri },
+            "position": { "line": line, "character": 0 }
+        }),
+    );
+    assert!(
+        resp.get("error").is_none(),
+        "{method} returned error: {resp}"
+    );
+    let result = &resp["result"];
+    assert!(!result.is_null(), "{method} returned no location: {resp}");
+    (
+        result["uri"].as_str().unwrap().to_string(),
+        result["range"]["start"]["line"].as_u64().unwrap(),
+    )
+}
+
+fn assert_working_tree_file(target_uri: &str, path: &str) {
+    assert!(
+        target_uri.starts_with("file://")
+            && target_uri.ends_with(&format!("/{path}"))
+            && !target_uri.contains("/.jj/"),
+        "expected the working-tree file {path}; got: {target_uri}"
+    );
+}
+
 #[test]
 fn lsp_goto_definition_on_status_file_row_returns_virtual_file_blob() {
     let dir = tempfile::tempdir().unwrap();
     init_jj_repo(dir.path());
     std::fs::write(dir.path().join("readme.txt"), "line1\nline2\nline3\n").unwrap();
-    Command::new("jj")
-        .args(["describe", "-m", "add readme"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    jj_ok(dir.path(), &["describe", "-m", "add readme"]);
+    // Move on so readme.txt is listed under PARENT CHANGES (not @).
+    jj_ok(dir.path(), &["new"]);
+    let parent = commit_id_of(dir.path(), "@-");
 
-    let root_uri = format!("file://{}", dir.path().display());
-    let mut session = LspSession::start(dir.path());
     // virtualDiffs=true → badjuju-file:// URI scheme.
-    session.initialize_with_options(&root_uri, serde_json::json!({ "virtualDiffs": true }));
+    let (mut session, status_uri, status_content) = open_status(dir.path(), true);
+    let file_line = row_in_section(&status_content, "PARENT CHANGES", "readme.txt");
 
-    let status_uri = session.execute_command("badjuju.status");
-    let status_content = read_file(&status_uri);
-    session.did_open(&status_uri, "jujutsu", &status_content);
-
-    let (file_line, _) = status_content
-        .lines()
-        .enumerate()
-        .find(|(_, l)| *l == "readme.txt")
-        .map(|(i, l)| (i, l.to_string()))
-        .expect("expected readme.txt in status buffer");
-
-    let resp = session.request(
+    let (target_uri, line) = goto(
+        &mut session,
         "textDocument/definition",
-        serde_json::json!({
-            "textDocument": { "uri": status_uri },
-            "position": { "line": file_line, "character": 0 }
-        }),
+        &status_uri,
+        file_line,
     );
-    assert!(
-        resp.get("error").is_none(),
-        "goto_definition returned error: {resp}"
-    );
-    let target_uri = resp["result"]["uri"].as_str().unwrap_or("");
-    assert!(
-        target_uri.starts_with("badjuju-file:///commit/"),
-        "expected badjuju-file URI; got: {target_uri}"
-    );
-    assert!(
-        target_uri.ends_with("/readme.txt"),
-        "expected URI to end with /readme.txt; got: {target_uri}"
+    assert_eq!(
+        target_uri,
+        format!("badjuju-file:///commit/{parent}/readme.txt")
     );
     // Bare filename row → line 0.
-    assert_eq!(resp["result"]["range"]["start"]["line"], 0);
+    assert_eq!(line, 0);
 }
 
 #[test]
@@ -1743,112 +1805,188 @@ fn lsp_goto_definition_on_status_file_row_file_mode_writes_blob_to_disk() {
     let dir = tempfile::tempdir().unwrap();
     init_jj_repo(dir.path());
     std::fs::write(dir.path().join("readme.txt"), "hello\n").unwrap();
-    Command::new("jj")
-        .args(["describe", "-m", "add readme"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
+    jj_ok(dir.path(), &["describe", "-m", "add readme"]);
+    jj_ok(dir.path(), &["new"]);
+    std::fs::write(dir.path().join("readme.txt"), "changed in @\n").unwrap();
 
-    let root_uri = format!("file://{}", dir.path().display());
-    let mut session = LspSession::start(dir.path());
     // Default initialize (no virtualDiffs) → on-disk blob materialization.
-    session.initialize(&root_uri);
+    let (mut session, status_uri, status_content) = open_status(dir.path(), false);
+    let file_line = row_in_section(&status_content, "PARENT CHANGES", "readme.txt");
 
-    let status_uri = session.execute_command("badjuju.status");
-    let status_content = read_file(&status_uri);
-    session.did_open(&status_uri, "jujutsu", &status_content);
-
-    let (file_line, _) = status_content
-        .lines()
-        .enumerate()
-        .find(|(_, l)| *l == "readme.txt")
-        .map(|(i, l)| (i, l.to_string()))
-        .expect("expected readme.txt in status buffer");
-
-    let resp = session.request(
+    let (target_uri, _) = goto(
+        &mut session,
         "textDocument/definition",
-        serde_json::json!({
-            "textDocument": { "uri": status_uri },
-            "position": { "line": file_line, "character": 0 }
-        }),
+        &status_uri,
+        file_line,
     );
     assert!(
-        resp.get("error").is_none(),
-        "goto_definition returned error: {resp}"
-    );
-    let target_uri = resp["result"]["uri"].as_str().unwrap_or("");
-    assert!(
-        target_uri.starts_with("file://"),
-        "expected file:// URI; got: {target_uri}"
-    );
-    assert!(
-        target_uri.contains("/.jj/badjuju/blobs/"),
+        target_uri.starts_with("file://") && target_uri.contains("/.jj/badjuju/blobs/"),
         "expected blob path under .jj/badjuju/blobs/; got: {target_uri}"
     );
     assert!(
         target_uri.ends_with("/readme.txt"),
         "expected URI to end with /readme.txt; got: {target_uri}"
     );
-    // Content was materialized on disk.
+    // The snapshot holds the parent's content, not the working copy's.
     let blob_path = target_uri.strip_prefix("file://").unwrap();
     let content = std::fs::read_to_string(blob_path).unwrap();
     assert_eq!(content, "hello\n");
 }
 
 #[test]
-fn lsp_goto_definition_on_plus_hunk_row_returns_new_side_line() {
+fn lsp_ret_on_plus_row_at_working_copy_opens_editable_working_tree_file() {
+    // Both delivery modes: @ always visits the real file, never a snapshot.
+    for virtual_diffs in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        init_jj_repo(dir.path());
+        std::fs::write(dir.path().join("readme.txt"), "alpha\nbeta\ngamma\n").unwrap();
+        jj_ok(dir.path(), &["describe", "-m", "parent"]);
+        jj_ok(dir.path(), &["new", "-m", "modify"]);
+        std::fs::write(dir.path().join("readme.txt"), "alpha\nDELTA\ngamma\n").unwrap();
+
+        let (mut session, status_uri, status_content) = open_status(dir.path(), virtual_diffs);
+        let plus_line = row_in_section(&status_content, "WORKING COPY CHANGES", "+DELTA");
+
+        let (target_uri, line) = goto(
+            &mut session,
+            "textDocument/definition",
+            &status_uri,
+            plus_line,
+        );
+        assert_working_tree_file(&target_uri, "readme.txt");
+        // `+DELTA` is line 2 of the new file (1-indexed); LSP is 0-indexed.
+        assert_eq!(line, 1, "virtual_diffs={virtual_diffs}");
+    }
+}
+
+#[test]
+fn lsp_ret_on_plus_row_at_parent_opens_snapshot_at_new_side_line() {
     let dir = tempfile::tempdir().unwrap();
     init_jj_repo(dir.path());
-    // Parent commit with the initial file.
     std::fs::write(dir.path().join("readme.txt"), "alpha\nbeta\ngamma\n").unwrap();
-    Command::new("jj")
-        .args(["describe", "-m", "parent"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
-    Command::new("jj")
-        .args(["new", "-m", "modify"])
-        .current_dir(dir.path())
-        .output()
-        .unwrap();
-    // Working copy modifies the file so the WORKING COPY CHANGES section
-    // emits a hunk.
+    jj_ok(dir.path(), &["describe", "-m", "base"]);
+    jj_ok(dir.path(), &["new", "-m", "modify"]);
     std::fs::write(dir.path().join("readme.txt"), "alpha\nDELTA\ngamma\n").unwrap();
+    jj_ok(dir.path(), &["new"]);
+    let parent = commit_id_of(dir.path(), "@-");
 
-    let root_uri = format!("file://{}", dir.path().display());
-    let mut session = LspSession::start(dir.path());
-    session.initialize_with_options(&root_uri, serde_json::json!({ "virtualDiffs": true }));
+    let (mut session, status_uri, status_content) = open_status(dir.path(), true);
+    let plus_line = row_in_section(&status_content, "PARENT CHANGES", "+DELTA");
 
-    let status_uri = session.execute_command("badjuju.status");
-    let status_content = read_file(&status_uri);
-    session.did_open(&status_uri, "jujutsu", &status_content);
-
-    // Find a `+` line in the hunk — that's "+DELTA" on the new side.
-    let (plus_line, _) = status_content
-        .lines()
-        .enumerate()
-        .find(|(_, l)| l.starts_with('+') && !l.starts_with("+++"))
-        .map(|(i, l)| (i, l.to_string()))
-        .expect("expected a `+` hunk line in status buffer");
-
-    let resp = session.request(
+    let (target_uri, line) = goto(
+        &mut session,
         "textDocument/definition",
-        serde_json::json!({
-            "textDocument": { "uri": status_uri },
-            "position": { "line": plus_line, "character": 0 }
-        }),
+        &status_uri,
+        plus_line,
     );
-    assert!(
-        resp.get("error").is_none(),
-        "goto_definition returned error: {resp}"
+    assert_eq!(
+        target_uri,
+        format!("badjuju-file:///commit/{parent}/readme.txt")
     );
-    let target_uri = resp["result"]["uri"].as_str().unwrap_or("");
-    assert!(
-        target_uri.starts_with("badjuju-file:///commit/"),
-        "expected badjuju-file URI on hunk row; got: {target_uri}"
+    assert_eq!(line, 1);
+}
+
+#[test]
+fn lsp_ret_on_minus_row_opens_old_side_at_old_side_line() {
+    // `-e` is old line 5 but would land on new line 3: the two sides differ,
+    // so the assertion pins which side was opened.
+    for (section, extra_new) in [("WORKING COPY CHANGES", false), ("PARENT CHANGES", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        init_jj_repo(dir.path());
+        std::fs::write(dir.path().join("f.txt"), "a\nb\nc\nd\ne\nf\n").unwrap();
+        jj_ok(dir.path(), &["describe", "-m", "base"]);
+        let old_side = commit_id_of(dir.path(), "@");
+        jj_ok(dir.path(), &["new", "-m", "modify"]);
+        std::fs::write(dir.path().join("f.txt"), "c\nd\nE\nf\n").unwrap();
+        if extra_new {
+            jj_ok(dir.path(), &["new"]);
+        }
+
+        let (mut session, status_uri, status_content) = open_status(dir.path(), true);
+        let minus_line = row_in_section(&status_content, section, "-e");
+
+        let (target_uri, line) = goto(
+            &mut session,
+            "textDocument/definition",
+            &status_uri,
+            minus_line,
+        );
+        assert_eq!(
+            target_uri,
+            format!("badjuju-file:///commit/{old_side}/f.txt"),
+            "{section}"
+        );
+        assert_eq!(line, 4, "{section}");
+    }
+}
+
+#[test]
+fn lsp_ret_on_deleted_file_opens_old_side() {
+    for (section, extra_new) in [("WORKING COPY CHANGES", false), ("PARENT CHANGES", true)] {
+        let dir = tempfile::tempdir().unwrap();
+        init_jj_repo(dir.path());
+        std::fs::write(dir.path().join("gone.txt"), "v1\nv2\n").unwrap();
+        jj_ok(dir.path(), &["describe", "-m", "add gone"]);
+        let old_side = commit_id_of(dir.path(), "@");
+        jj_ok(dir.path(), &["new", "-m", "remove gone"]);
+        std::fs::remove_file(dir.path().join("gone.txt")).unwrap();
+        if extra_new {
+            jj_ok(dir.path(), &["new"]);
+        }
+
+        let (mut session, status_uri, status_content) = open_status(dir.path(), true);
+        let file_line = row_in_section(&status_content, section, "gone.txt");
+        let expected = format!("badjuju-file:///commit/{old_side}/gone.txt");
+
+        // The file row itself (no hunk → top of file).
+        let (target_uri, line) = goto(
+            &mut session,
+            "textDocument/definition",
+            &status_uri,
+            file_line,
+        );
+        assert_eq!(target_uri, expected, "{section} file row");
+        assert_eq!(line, 0, "{section} file row");
+
+        // A `-` row of the deleted file → its old-side line.
+        let minus_line = row_in_section(&status_content, section, "-v2");
+        let (target_uri, line) = goto(
+            &mut session,
+            "textDocument/definition",
+            &status_uri,
+            minus_line,
+        );
+        assert_eq!(target_uri, expected, "{section} -v2 row");
+        assert_eq!(line, 1, "{section} -v2 row");
+    }
+}
+
+#[test]
+fn lsp_c_ret_from_parent_follows_line_into_working_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    init_jj_repo(dir.path());
+    let base: String = (1..=10).map(|n| format!("l{n}\n")).collect();
+    std::fs::write(dir.path().join("f.txt"), &base).unwrap();
+    jj_ok(dir.path(), &["describe", "-m", "base"]);
+    jj_ok(dir.path(), &["new", "-m", "change l8"]);
+    let changed = base.replace("l8\n", "L8\n");
+    std::fs::write(dir.path().join("f.txt"), &changed).unwrap();
+    // @ inserts two lines above the parent's hunk.
+    jj_ok(dir.path(), &["new"]);
+    std::fs::write(dir.path().join("f.txt"), format!("top1\ntop2\n{changed}")).unwrap();
+
+    let (mut session, status_uri, status_content) = open_status(dir.path(), true);
+    let plus_line = row_in_section(&status_content, "PARENT CHANGES", "+L8");
+
+    let (target_uri, line) = goto(
+        &mut session,
+        "textDocument/implementation",
+        &status_uri,
+        plus_line,
     );
-    // The `+DELTA` line is line 2 in the new file (1-indexed); LSP is 0-indexed.
-    assert_eq!(resp["result"]["range"]["start"]["line"], 1);
+    assert_working_tree_file(&target_uri, "f.txt");
+    // L8 is line 8 in the parent and line 10 in the working copy.
+    assert_eq!(line, 9);
 }
 
 #[test]

@@ -123,23 +123,18 @@ fn header_line_for(jj: &Jj, rev: &str, marker: &str) -> Result<String, CommandEr
     }
 }
 
-/// Strip diff header lines and return only hunk content for a file in a revision.
+/// Return only the hunk content for a file in a revision: the `@@` hunk
+/// headers plus their `+`/`-`/` ` content lines.
 ///
-/// Drops lines starting with `diff --git `, `index `, `--- `, `+++ ` and
-/// returns `@@` hunk headers plus their `+`/`-`/` ` content lines.
+/// Everything before the first `@@` is git diff metadata (`diff --git`,
+/// `index`, `---`/`+++`, `new file mode`, `deleted file mode`, rename and
+/// mode lines) and is dropped — a flush-left metadata line would otherwise
+/// parse as a file row in the status buffer.
 fn hunks_for(jj: &Jj, rev: &str, path: &str) -> String {
     let Ok(diff) = jj.diff_file(rev, path) else {
         return String::new();
     };
-    let lines: Vec<&str> = diff
-        .lines()
-        .filter(|l| {
-            !l.starts_with("diff --git ")
-                && !l.starts_with("index ")
-                && !l.starts_with("--- ")
-                && !l.starts_with("+++ ")
-        })
-        .collect();
+    let lines: Vec<&str> = diff.lines().skip_while(|l| !l.starts_with("@@")).collect();
     lines.join("\n")
 }
 
@@ -4079,6 +4074,25 @@ mod tests {
             !hunks.contains("-content") && !hunks.contains("+content"),
             "rename-only should not show content additions/removals: {hunks}"
         );
+    }
+
+    #[test]
+    fn hunks_for_drops_file_mode_lines_of_added_and_deleted_files() {
+        let dir = tempdir().unwrap();
+        let jj = init_repo(dir.path());
+        std::fs::write(dir.path().join("gone.txt"), "v1\n").unwrap();
+        jj.describe_set("@", "parent").unwrap();
+        jj.new_change("").unwrap();
+        std::fs::remove_file(dir.path().join("gone.txt")).unwrap();
+        std::fs::write(dir.path().join("added.txt"), "new\n").unwrap();
+        for (path, body) in [("gone.txt", "-v1"), ("added.txt", "+new")] {
+            let hunks = hunks_for(&jj, "@", path);
+            assert!(
+                hunks.starts_with("@@") && hunks.contains(body),
+                "{path}: expected only hunk lines: {hunks:?}"
+            );
+            assert!(!hunks.contains("file mode"), "{path}: {hunks:?}");
+        }
     }
 
     // Helper: build a synthetic status buffer with one CHANGES section and one STACK commit.

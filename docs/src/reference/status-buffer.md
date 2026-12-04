@@ -82,6 +82,38 @@ If the cursor is on something else (a blank line, a section header),
 most actions either operate on `@` as a sensible default or report
 that no target was found.
 
+## Visiting files
+
+`RET` and `C-RET` open the file under the cursor, like Magit's
+`magit-diff-visit-file` and `magit-diff-visit-worktree-file`. They
+work on file rows, hunk headers, and hunk lines in the status, log,
+diff, and squash buffers. In editors this is LSP *go to definition*
+(`RET`) and *go to implementation* (`C-RET`); see your
+[client's page](../clients/index.md) for the exact keys.
+
+**`RET`** opens the file as it is in the revision the cursor is in:
+
+| Cursor is on | Revision is `@` | Revision is anything else |
+| ------------ | --------------- | ------------------------- |
+| A file row, hunk header, or context / `+` line | The real working-tree file (editable), at the new-side line | A read-only snapshot pinned to that commit ID, at the new-side line |
+| A `-` (removed) line, or a file the revision deleted | Read-only snapshot of the old side (`<rev>-`), at the old-side line | Read-only snapshot of the old side (`<rev>-`), at the old-side line |
+| A commit-header row | Opens the change diff | Opens the change diff |
+| A `JJ:` shortcut line (log buffer) | Applies the revset | Applies the revset |
+
+Merge commits (two or more parents) have no single old side, so the
+old-side rows fall back to the new side.
+
+Snapshots are served as `badjuju-file://` virtual documents in VS Code
+and Neovim. Clients without virtual documents (Helix, Kakoune, Emacs
+file mode) get a copy under `.jj/badjuju/blobs/` instead.
+
+**`C-RET`** always opens the working-tree file. When the cursor's
+revision isn't `@`, Bad Juju follows the line through the changes
+between that revision and `@`; if the line was changed or removed
+since, you land on the nearest surviving line. If the file doesn't
+exist on disk, you get the error `<path> is not present in the working
+copy`.
+
 ## Auto-refresh
 
 Open status buffers refresh automatically whenever a `jj` operation

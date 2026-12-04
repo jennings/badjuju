@@ -104,9 +104,22 @@ Place the cursor on one and choose **Apply revset: `<label>`** from
 `Space a` to re-run the log with that revset.
 
 > Other clients bind `Enter`/`RET` to a context-aware dispatch — on
-> shortcut lines it applies the revset, elsewhere it falls through
-> to go-to-definition. Helix has no keybinding layer in Bad Juju,
-> so use `Space a` for both.
+> shortcut lines it applies the revset, elsewhere it visits the file
+> or diff under the cursor. Helix has no keybinding layer in Bad Juju,
+> so use `Space a` to apply a shortcut.
+
+### Visiting files
+
+Helix's native `gd` (go to definition) maps to `RET` and `gi` (go to
+implementation) maps to `C-RET`:
+
+| Key | Action |
+| --- | ------ |
+| `gd` | Open the file at cursor: the working-tree file (editable) when the revision is `@`, otherwise a read-only snapshot under `.jj/badjuju/blobs/` pinned to that commit. On `-` lines or deleted files, the old side. On commit rows, opens the change diff. |
+| `gi` | Open the working-tree file at cursor, following the line through changes made since that revision. |
+
+See [Visiting files](../reference/status-buffer.md#visiting-files) for
+the full behavior.
 
 ### Auto-reload
 

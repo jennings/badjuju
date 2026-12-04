@@ -25,6 +25,15 @@ pub enum RebaseInsert {
     Before,
 }
 
+/// A revision's identity and parents, as returned by [`Jj::revision_info`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevisionInfo {
+    pub commit_id: String,
+    /// `true` when this is the current workspace's working-copy commit (`@`).
+    pub is_working_copy: bool,
+    pub parent_commit_ids: Vec<String>,
+}
+
 pub struct Jj {
     binary: PathBuf,
     workdir: PathBuf,
@@ -249,6 +258,44 @@ impl Jj {
         Ok(id)
     }
 
+    /// Resolve a revision expression to its commit-id, whether it is the
+    /// current workspace's working-copy commit, and its parents' commit-ids —
+    /// in one `jj log` call.
+    pub fn revision_info(&self, rev: &str) -> Result<RevisionInfo, JjError> {
+        let out = self.run(&[
+            "log",
+            "--revisions",
+            rev,
+            "--no-graph",
+            "--template",
+            r#"commit_id ++ "\t" ++ if(current_working_copy, "wc") ++ "\t" ++ parents.map(|p| p.commit_id()).join(",") ++ "\n""#,
+            "--limit",
+            "1",
+        ])?;
+        let line = out.lines().next().unwrap_or("");
+        let mut fields = line.split('\t');
+        let commit_id = fields.next().unwrap_or("").to_string();
+        if commit_id.is_empty() {
+            return Err(JjError::JjFailed {
+                exit_code: 1,
+                stderr: format!("no commit matched revision {rev:?}"),
+            });
+        }
+        let is_working_copy = fields.next() == Some("wc");
+        let parent_commit_ids = fields
+            .next()
+            .unwrap_or("")
+            .split(',')
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect();
+        Ok(RevisionInfo {
+            commit_id,
+            is_working_copy,
+            parent_commit_ids,
+        })
+    }
+
     /// Return the current operation head ID (128-char hex string).
     pub fn op_head_id(&self) -> Result<String, JjError> {
         let out = self.run(&[
@@ -471,10 +518,29 @@ impl Jj {
         self.run(&["file", "show", path, "--revision", revision])
     }
 
+    /// Whether `path` exists in the tree of `revision` (`jj file list`).
+    pub fn file_exists(&self, path: &str, revision: &str) -> Result<bool, JjError> {
+        let out = self.run(&["file", "list", "--revision", revision, "--", path])?;
+        Ok(out.lines().any(|l| l == path))
+    }
+
     /// Return `jj diff --from <from_rev> --to <to_rev> --git` output.
     /// Used to enumerate baseline hunks for the squash window.
     pub fn diff_from_to_git(&self, from_rev: &str, to_rev: &str) -> Result<String, JjError> {
         self.run(&["diff", "--from", from_rev, "--to", to_rev, "--git"])
+    }
+
+    /// Return `jj diff --from <from_rev> --to <to_rev> --git -- <path>`:
+    /// the git-format diff of a single file between two revisions.
+    pub fn diff_file_from_to_git(
+        &self,
+        from_rev: &str,
+        to_rev: &str,
+        path: &str,
+    ) -> Result<String, JjError> {
+        self.run(&[
+            "diff", "--from", from_rev, "--to", to_rev, "--git", "--", path,
+        ])
     }
 
     /// Squash a single file's changes from `source` into `source`'s parent.
@@ -1566,5 +1632,101 @@ mod tests {
             }
             other => panic!("expected JjFailed with 'No such path'; got: {other:?}"),
         }
+    }
+
+    #[test]
+    fn revision_info_identifies_working_copy_and_parents() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        jj.describe_set("@", "first").unwrap();
+        jj.new_change("").unwrap();
+        let at = jj.revision_info("@").expect("revision_info @");
+        let parent = jj.revision_info("@-").expect("revision_info @-");
+        assert_eq!(at.commit_id, jj.commit_id_of("@").unwrap());
+        assert!(at.is_working_copy);
+        assert_eq!(at.parent_commit_ids, vec![parent.commit_id.clone()]);
+        assert!(!parent.is_working_copy);
+        // A change-id naming @ resolves to the working copy too.
+        let change_id = jj.change_id_of("@").unwrap();
+        assert!(jj.revision_info(&change_id).unwrap().is_working_copy);
+        // The root commit has no parents.
+        assert!(
+            jj.revision_info("root()")
+                .unwrap()
+                .parent_commit_ids
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn revision_info_lists_every_merge_parent() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        jj.describe_set("@", "a").unwrap();
+        let a = jj.change_id_of("@").unwrap();
+        jj.new_change("root()").unwrap();
+        jj.describe_set("@", "b").unwrap();
+        let b = jj.change_id_of("@").unwrap();
+        Cmd::new("jj")
+            .args(["new", &a, &b, "-m", "merge"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        let info = jj.revision_info("@").unwrap();
+        assert_eq!(info.parent_commit_ids.len(), 2);
+    }
+
+    #[test]
+    fn revision_info_invalid_revision_returns_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        let result = jj.revision_info("not-a-real-rev");
+        assert!(matches!(result, Err(JjError::JjFailed { .. })));
+    }
+
+    #[test]
+    fn file_exists_reflects_tree_at_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        std::fs::write(dir.path().join("gone.txt"), "v1\n").unwrap();
+        jj.describe_set("@", "add").unwrap();
+        jj.new_change("").unwrap();
+        std::fs::remove_file(dir.path().join("gone.txt")).unwrap();
+        assert!(jj.file_exists("gone.txt", "@-").unwrap());
+        assert!(!jj.file_exists("gone.txt", "@").unwrap());
+    }
+
+    #[test]
+    fn file_exists_outside_repo_returns_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = Jj::new("jj", dir.path());
+        let result = jj.file_exists("anything.txt", "@");
+        assert!(matches!(result, Err(JjError::JjFailed { .. })));
+    }
+
+    #[test]
+    fn diff_file_from_to_git_limits_to_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "a\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "b\n").unwrap();
+        jj.describe_set("@", "base").unwrap();
+        jj.new_change("").unwrap();
+        std::fs::write(dir.path().join("a.txt"), "A\n").unwrap();
+        std::fs::write(dir.path().join("b.txt"), "B\n").unwrap();
+        let out = jj
+            .diff_file_from_to_git("@-", "@", "a.txt")
+            .expect("diff_file_from_to_git failed");
+        assert!(out.contains("diff --git a/a.txt b/a.txt"), "got:\n{out}");
+        assert!(out.contains("+A"), "got:\n{out}");
+        assert!(!out.contains("b.txt"), "got:\n{out}");
+    }
+
+    #[test]
+    fn diff_file_from_to_git_outside_repo_returns_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = Jj::new("jj", dir.path());
+        let result = jj.diff_file_from_to_git("@-", "@", "a.txt");
+        assert!(matches!(result, Err(JjError::JjFailed { .. })));
     }
 }

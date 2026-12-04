@@ -457,20 +457,29 @@ pub fn commit_id_at_line(content: &str, line: usize) -> Option<String> {
 /// Uniform cursor → file target resolver for `Status`, `Log`, `Diff`, and
 /// `Squash` buffers. Returns the repo-relative path, the enclosing revision,
 /// and (when the cursor sits inside a unified-diff hunk) the corresponding
-/// 1-indexed line in the new-file side of that hunk.
+/// 1-indexed lines on both sides of that hunk.
 ///
 /// `on_minus_line` is `true` only when the cursor row is a `-` deletion row;
 /// `line_in_file` is then the next slot in the new file where the deletion
-/// would land.
+/// would land. Symmetrically, on a `+` row `line_in_old_file` is the next
+/// slot in the old file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileCursorTarget {
-    /// Repo-relative path to the file.
+    /// Repo-relative path to the file on the new side. For a deleted file
+    /// (`+++ /dev/null`) this is the path it was deleted from.
     pub path: String,
+    /// Repo-relative path on the old side. Differs from `path` only for
+    /// renames in diff buffers (`--- a/<old>`); other buffers don't render
+    /// the old path, so it equals `path`.
+    pub old_path: String,
     /// Revision expression the cursor is "inside" (`@`, `@-`, change-id, etc.).
     pub revision: String,
     /// 1-indexed line in the file on the *new* side of the hunk. `None` when
     /// the cursor is on a bare filename row with no enclosing hunk header.
     pub line_in_file: Option<u32>,
+    /// 1-indexed line in the file on the *old* side of the hunk (the
+    /// `@@ -<old_start>` side). `None` exactly when `line_in_file` is.
+    pub line_in_old_file: Option<u32>,
     /// `true` iff the cursor row is a `-` deletion line.
     pub on_minus_line: bool,
 }
@@ -491,95 +500,133 @@ pub fn file_target_at_line(
     }
     let target_line = line.min(lines.len() - 1);
 
-    let path = file_path_for_kind(content, &lines, target_line, kind)?;
+    let (path, old_path) = file_paths_for_kind(content, &lines, target_line, kind)?;
     let revision = revision_at_line(content, target_line, kind)?;
-    let (line_in_file, on_minus_line) = hunk_line_in_file(&lines, target_line);
+    let pos = hunk_position(&lines, target_line);
 
     Some(FileCursorTarget {
         path,
+        old_path,
         revision,
-        line_in_file,
-        on_minus_line,
+        line_in_file: pos.map(|p| p.new_line),
+        line_in_old_file: pos.map(|p| p.old_line),
+        on_minus_line: pos.is_some_and(|p| p.on_minus_line),
     })
 }
 
-fn file_path_for_kind(
+/// Resolve `(path, old_path)` for the cursor line.
+fn file_paths_for_kind(
     content: &str,
     lines: &[&str],
     target_line: usize,
     kind: BufferKind,
-) -> Option<String> {
-    match kind {
-        BufferKind::Status | BufferKind::Log => file_at_line(content, target_line),
-        BufferKind::Diff => diff_file_at_line(lines, target_line),
-        BufferKind::Squash => squash_file_at_line(content, target_line),
-        BufferKind::HunkEdit => None,
-    }
+) -> Option<(String, String)> {
+    let path = match kind {
+        BufferKind::Status | BufferKind::Log => file_at_line(content, target_line)?,
+        BufferKind::Diff => return diff_file_at_line(lines, target_line),
+        BufferKind::Squash => squash_file_at_line(content, target_line)?,
+        BufferKind::HunkEdit => return None,
+    };
+    Some((path.clone(), path))
 }
 
-/// Walk up to the nearest `+++ b/<path>` line. `/dev/null` (deleted file)
-/// returns `None` — the buffer's revision doesn't contain a meaningful
-/// source for that path.
-fn diff_file_at_line(lines: &[&str], target_line: usize) -> Option<String> {
-    for i in (0..=target_line).rev() {
-        let l = lines[i];
-        if let Some(rest) = l.strip_prefix("+++ ") {
-            let path = rest.trim().strip_prefix("b/")?;
-            if path == "/dev/null" {
-                return None;
-            }
-            return Some(path.to_string());
+/// Walk up to the enclosing `diff --git a/<old> b/<new>` file header and
+/// return `(path, old_path)`, preferring the `--- a/<old>` / `+++ b/<new>`
+/// lines below it when present. A `/dev/null` side (added or deleted file)
+/// takes the other side's path, so a deleted file still resolves to the path
+/// it was deleted from.
+fn diff_file_at_line(lines: &[&str], target_line: usize) -> Option<(String, String)> {
+    let start = (0..=target_line)
+        .rev()
+        .find(|&i| lines[i].starts_with("diff --git "))?;
+    let (mut old, mut new) = lines[start]
+        .strip_prefix("diff --git a/")
+        .and_then(|rest| rest.rsplit_once(" b/"))
+        .map(|(o, n)| (Some(o.to_string()), Some(n.to_string())))
+        .unwrap_or((None, None));
+    for l in &lines[start + 1..] {
+        if l.starts_with("@@") || l.starts_with("diff --git ") {
+            break;
+        }
+        if let Some(p) = l.strip_prefix("--- a/") {
+            old = Some(p.trim_end().to_string());
+        } else if let Some(p) = l.strip_prefix("+++ b/") {
+            new = Some(p.trim_end().to_string());
         }
     }
-    None
+    let path = new.or_else(|| old.clone())?;
+    let old_path = old.unwrap_or_else(|| path.clone());
+    Some((path, old_path))
 }
 
-/// Resolve the (line_in_file, on_minus_line) pair for a cursor inside a
-/// unified-diff hunk. Walks up from `target_line` looking for the enclosing
-/// `@@ ... +<new_start>[,<n>] @@` header; returns `(None, false)` when the
-/// cursor isn't sitting in a hunk (e.g., a bare filename row, blank line,
-/// section header).
-fn hunk_line_in_file(lines: &[&str], target_line: usize) -> (Option<u32>, bool) {
-    let mut header_line: Option<usize> = None;
-    let mut header_new_start: u32 = 0;
+/// Cursor position inside a unified-diff hunk, on both sides of the diff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HunkPosition {
+    new_line: u32,
+    old_line: u32,
+    on_minus_line: bool,
+}
+
+/// Resolve the cursor's position inside a unified-diff hunk. Walks up from
+/// `target_line` looking for the enclosing `@@ -<old_start> +<new_start> @@`
+/// header; returns `None` when the cursor isn't sitting in a hunk (e.g., a
+/// bare filename row, blank line, section header).
+///
+/// Each side counts only the rows that exist on that side (` `/`+` for new,
+/// ` `/`-` for old). A row absent from one side (`-` on new, `+` on old)
+/// maps to the next slot on that side.
+fn hunk_position(lines: &[&str], target_line: usize) -> Option<HunkPosition> {
+    let mut header = None;
     for i in (0..=target_line).rev() {
         let l = lines[i];
-        if let Some(new_start) = parse_hunk_header_new_start(l) {
-            header_line = Some(i);
-            header_new_start = new_start;
+        if l.starts_with("@@") {
+            header = Some(i);
             break;
         }
         // Hit a non-hunk-body line before finding @@ — cursor isn't in a hunk.
         if is_hunk_boundary_line(l) {
-            return (None, false);
+            return None;
         }
     }
-    let header_line = match header_line {
-        Some(h) => h,
-        None => return (None, false),
-    };
+    let header_line = header?;
+    let new_start = parse_hunk_header_new_start(lines[header_line])?;
+    let old_start = parse_hunk_header_old_start(lines[header_line])?;
 
-    let target = lines[target_line];
     if target_line == header_line {
-        return (Some(header_new_start), false);
+        return Some(HunkPosition {
+            new_line: new_start,
+            old_line: old_start,
+            on_minus_line: false,
+        });
     }
-    match target.chars().next() {
-        Some('+') | Some(' ') => {
-            let count = lines[header_line + 1..=target_line]
-                .iter()
-                .filter(|l| matches!(l.chars().next(), Some('+') | Some(' ')))
-                .count() as u32;
-            let line_in_file = header_new_start.saturating_add(count).saturating_sub(1);
-            (Some(line_in_file), false)
-        }
-        Some('-') => {
-            let count = lines[header_line + 1..target_line]
-                .iter()
-                .filter(|l| matches!(l.chars().next(), Some('+') | Some(' ')))
-                .count() as u32;
-            (Some(header_new_start.saturating_add(count)), true)
-        }
-        _ => (None, false),
+    let count = |range: &[&str], side: char| {
+        range
+            .iter()
+            .filter(|l| matches!(l.chars().next(), Some(c) if c == side || c == ' '))
+            .count() as u32
+    };
+    let above = &lines[header_line + 1..target_line];
+    let through = &lines[header_line + 1..=target_line];
+    // Inclusive count lands on the row itself; exclusive count is the next slot.
+    let on_side = |start: u32, n: u32| start.saturating_add(n).saturating_sub(1);
+    let next_slot = |start: u32, n: u32| start.saturating_add(n);
+    match lines[target_line].chars().next() {
+        Some(' ') => Some(HunkPosition {
+            new_line: on_side(new_start, count(through, '+')),
+            old_line: on_side(old_start, count(through, '-')),
+            on_minus_line: false,
+        }),
+        Some('+') => Some(HunkPosition {
+            new_line: on_side(new_start, count(through, '+')),
+            old_line: next_slot(old_start, count(above, '-')),
+            on_minus_line: false,
+        }),
+        Some('-') => Some(HunkPosition {
+            new_line: next_slot(new_start, count(above, '+')),
+            old_line: on_side(old_start, count(through, '-')),
+            on_minus_line: true,
+        }),
+        _ => None,
     }
 }
 
@@ -607,12 +654,18 @@ fn is_hunk_boundary_line(line: &str) -> bool {
 /// Returns `None` for lines that don't begin with `@@` or whose new-side
 /// numeric portion can't be parsed.
 fn parse_hunk_header_new_start(line: &str) -> Option<u32> {
-    if !line.starts_with("@@") {
-        return None;
-    }
-    let rest = &line[2..];
-    let plus_pos = rest.find(" +")?;
-    let after = &rest[plus_pos + 2..];
+    parse_hunk_header_start(line, " +")
+}
+
+/// Parse the `-<old_start>` portion of a `@@ -OLD +NEW @@` hunk header.
+fn parse_hunk_header_old_start(line: &str) -> Option<u32> {
+    parse_hunk_header_start(line, " -")
+}
+
+fn parse_hunk_header_start(line: &str, marker: &str) -> Option<u32> {
+    let rest = line.strip_prefix("@@")?;
+    let pos = rest.find(marker)?;
+    let after = &rest[pos + marker.len()..];
     let num_end = after
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(after.len());
@@ -620,6 +673,88 @@ fn parse_hunk_header_new_start(line: &str) -> Option<u32> {
         return None;
     }
     after[..num_end].parse().ok()
+}
+
+/// Map a 1-indexed line on the *from* side of a single-file git diff to the
+/// corresponding line on the *to* side — the way Magit's
+/// `magit-diff-visit--offset` follows a line from an older revision into the
+/// working tree.
+///
+/// Lines outside every hunk shift by the net size of the hunks above them.
+/// A line the diff removed (or replaced) lands on the nearest surviving
+/// line: the first `to`-side line at the point where it was removed,
+/// clamped to the hunk when the removal ran to the end of the file.
+pub fn remap_line_through_diff(diff: &str, line: u32) -> u32 {
+    let lines: Vec<&str> = diff.lines().collect();
+    let mut delta: i64 = 0;
+    let mut i = 0;
+    while i < lines.len() {
+        let header = lines[i];
+        i += 1;
+        let (Some(old_start), Some(new_start)) = (
+            parse_hunk_header_old_start(header),
+            parse_hunk_header_new_start(header),
+        ) else {
+            continue;
+        };
+        let body_end = lines[i..]
+            .iter()
+            .position(|l| !matches!(l.chars().next(), Some(' ' | '+' | '-' | '\\')))
+            .map_or(lines.len(), |p| i + p);
+        let body = &lines[i..body_end];
+        i = body_end;
+
+        let side_len = |side: char| {
+            body.iter()
+                .filter(|l| matches!(l.chars().next(), Some(c) if c == side || c == ' '))
+                .count() as u32
+        };
+        let (old_len, new_len) = (side_len('-'), side_len('+'));
+        // Git writes `-N,0` / `+N,0` with N = the line *before* an empty range.
+        let old_first = if old_len == 0 {
+            old_start + 1
+        } else {
+            old_start
+        };
+        if line < old_first {
+            break;
+        }
+        if line >= old_first + old_len {
+            delta += i64::from(new_len) - i64::from(old_len);
+            continue;
+        }
+
+        // Target falls inside this hunk: walk it.
+        let clamp = |n: u32| {
+            if new_len == 0 {
+                new_start.max(1)
+            } else {
+                n.min(new_start + new_len - 1).max(1)
+            }
+        };
+        let (mut o, mut n) = (old_start, new_start);
+        for l in body {
+            match l.chars().next() {
+                Some(' ') => {
+                    if o == line {
+                        return n.max(1);
+                    }
+                    o += 1;
+                    n += 1;
+                }
+                Some('-') => {
+                    if o == line {
+                        return clamp(n);
+                    }
+                    o += 1;
+                }
+                Some('+') => n += 1,
+                _ => {}
+            }
+        }
+        return clamp(n);
+    }
+    (i64::from(line) + delta).max(1) as u32
 }
 
 /// Recognise a status-buffer top-section "summary header" line of the form
@@ -1746,6 +1881,14 @@ mod tests {
         assert_eq!(parse_hunk_header_new_start(""), None);
     }
 
+    #[test]
+    fn parse_hunk_header_old_start_forms() {
+        assert_eq!(parse_hunk_header_old_start("@@ -1,3 +5,2 @@"), Some(1));
+        assert_eq!(parse_hunk_header_old_start("@@ -9 +7 @@"), Some(9));
+        assert_eq!(parse_hunk_header_old_start("@@ -0,0 +1,2 @@"), Some(0));
+        assert_eq!(parse_hunk_header_old_start("--- a/foo"), None);
+    }
+
     // --- file_target_at_line: Status ---
 
     fn status_with_diff_hunks() -> String {
@@ -1809,6 +1952,101 @@ mod tests {
         let t = file_target_at_line(&s, 8, BufferKind::Status).unwrap();
         assert_eq!(t.line_in_file, Some(6));
         assert!(!t.on_minus_line);
+    }
+
+    #[test]
+    fn file_target_status_line_in_old_file_per_row_kind() {
+        let s = status_with_diff_hunks();
+        // Hunk "@@ -1,3 +5,3 @@": " ctx-a", "-removed", "+added".
+        let old = |line| {
+            file_target_at_line(&s, line, BufferKind::Status)
+                .unwrap()
+                .line_in_old_file
+        };
+        // Filename row: no hunk → no old-side line either.
+        assert_eq!(old(4), None);
+        // Header row → old_start.
+        assert_eq!(old(5), Some(1));
+        // Context row is old line 1.
+        assert_eq!(old(6), Some(1));
+        // `-` row: ctx + itself on the old side → old line 2.
+        assert_eq!(old(7), Some(2));
+        // `+` row isn't on the old side: next old slot after ctx and `-` → 3.
+        assert_eq!(old(8), Some(3));
+        // Path on the old side is the same file in a status buffer.
+        let t = file_target_at_line(&s, 7, BufferKind::Status).unwrap();
+        assert_eq!(t.old_path, "src/main.rs");
+    }
+
+    // --- remap_line_through_diff ---
+
+    /// `a.txt` at the old revision has lines 1..=20. The diff to the new
+    /// revision inserts two lines after old line 2 and replaces old line 10.
+    fn remap_diff() -> &'static str {
+        "diff --git a/a.txt b/a.txt\n\
+         index 1111..2222 100644\n\
+         --- a/a.txt\n\
+         +++ b/a.txt\n\
+         @@ -1,5 +1,7 @@\n \
+         l1\n \
+         l2\n\
+         +new-a\n\
+         +new-b\n \
+         l3\n \
+         l4\n \
+         l5\n\
+         @@ -7,7 +9,7 @@\n \
+         l7\n \
+         l8\n \
+         l9\n\
+         -l10\n\
+         +L10\n \
+         l11\n \
+         l12\n \
+         l13\n"
+    }
+
+    #[test]
+    fn remap_line_before_any_hunk_change_is_unchanged() {
+        // Context lines of the first hunk above the insertion.
+        assert_eq!(remap_line_through_diff(remap_diff(), 1), 1);
+        assert_eq!(remap_line_through_diff(remap_diff(), 2), 2);
+    }
+
+    #[test]
+    fn remap_line_inside_hunk_follows_context() {
+        // Old line 3 sits below the two inserted lines.
+        assert_eq!(remap_line_through_diff(remap_diff(), 3), 5);
+        assert_eq!(remap_line_through_diff(remap_diff(), 8), 10);
+    }
+
+    #[test]
+    fn remap_line_between_and_after_hunks_shifts_by_net_size() {
+        // Old line 6 is between hunks: shifted by +2 from the first hunk.
+        assert_eq!(remap_line_through_diff(remap_diff(), 6), 8);
+        // Old line 20 is after both: +2 from the first, 0 net from the second.
+        assert_eq!(remap_line_through_diff(remap_diff(), 20), 22);
+    }
+
+    #[test]
+    fn remap_line_removed_since_lands_on_nearest_surviving_line() {
+        // Old line 10 was replaced: land on its replacement (new line 12).
+        assert_eq!(remap_line_through_diff(remap_diff(), 10), 12);
+    }
+
+    #[test]
+    fn remap_line_deleted_at_end_of_file_clamps_into_hunk() {
+        // Old lines 4-5 of a 5-line file were deleted.
+        let diff = "@@ -2,4 +2,2 @@\n l2\n l3\n-l4\n-l5\n";
+        assert_eq!(remap_line_through_diff(diff, 5), 3);
+        // The whole file emptied → line 1.
+        let diff = "@@ -1,2 +0,0 @@\n-a\n-b\n";
+        assert_eq!(remap_line_through_diff(diff, 2), 1);
+    }
+
+    #[test]
+    fn remap_line_with_empty_diff_is_identity() {
+        assert_eq!(remap_line_through_diff("", 7), 7);
     }
 
     // --- file_target_at_line: Log ---
@@ -1947,7 +2185,7 @@ mod tests {
     }
 
     #[test]
-    fn file_target_diff_dev_null_returns_none() {
+    fn file_target_diff_deleted_file_resolves_old_path() {
         let s = [
             "COMMIT_ID: abc",
             "",
@@ -1958,12 +2196,58 @@ mod tests {
             "index 0000..1111",
             "--- a/gone.txt",
             "+++ /dev/null",
-            "@@ -1,1 +0,0 @@",
-            "-removed",
+            "@@ -1,2 +0,0 @@",
+            "-first",
+            "-second",
         ]
         .join("\n");
-        // No meaningful path at this revision (file deleted).
-        assert_eq!(file_target_at_line(&s, 10, BufferKind::Diff), None);
+        // `+++ /dev/null` row and `-` rows both resolve to the deleted path.
+        let t = file_target_at_line(&s, 8, BufferKind::Diff).unwrap();
+        assert_eq!(t.path, "gone.txt");
+        assert_eq!(t.old_path, "gone.txt");
+        assert_eq!(t.line_in_old_file, None);
+        let t = file_target_at_line(&s, 11, BufferKind::Diff).unwrap();
+        assert_eq!(t.path, "gone.txt");
+        assert!(t.on_minus_line);
+        assert_eq!(t.line_in_old_file, Some(2));
+    }
+
+    #[test]
+    fn file_target_diff_rename_keeps_both_paths() {
+        let s = [
+            "COMMIT_ID: abc",
+            "",
+            "DIFF:",
+            "",
+            "diff --git a/old.txt b/new.txt",
+            "rename from old.txt",
+            "rename to new.txt",
+            "index 0000..1111 100644",
+            "--- a/old.txt",
+            "+++ b/new.txt",
+            "@@ -3,2 +3,2 @@",
+            " keep",
+            "-was",
+            "+now",
+        ]
+        .join("\n");
+        let t = file_target_at_line(&s, 12, BufferKind::Diff).unwrap();
+        assert_eq!(t.path, "new.txt");
+        assert_eq!(t.old_path, "old.txt");
+        assert_eq!(t.line_in_old_file, Some(4));
+        // Rows above `+++` (the `diff --git` / `---` header) belong to the
+        // same file, not the previous one.
+        let t = file_target_at_line(&s, 4, BufferKind::Diff).unwrap();
+        assert_eq!(t.path, "new.txt");
+        let t = file_target_at_line(&s, 8, BufferKind::Diff).unwrap();
+        assert_eq!(t.path, "new.txt");
+    }
+
+    #[test]
+    fn file_target_diff_above_first_file_returns_none() {
+        let s = diff_buffer();
+        // Line 2 = "DIFF:"
+        assert_eq!(file_target_at_line(&s, 2, BufferKind::Diff), None);
     }
 
     // --- file_target_at_line: Squash ---

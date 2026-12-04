@@ -155,8 +155,28 @@ re-run the log query with that revset.
 
 > **Note:** Other clients (VS Code, Neovim, Emacs) bind `Enter` / `RET` to a
 > context-aware dispatch: on a `JJ:` shortcut line it applies the revset; elsewhere
-> it invokes go-to-definition. Helix has no keybinding layer in bad-juju, so use
-> `Space a` for both actions.
+> it visits the file or diff under the cursor. Helix has no keybinding layer in
+> bad-juju, so use `Space a` to apply a shortcut.
+
+## Visiting files
+
+Helix's native `gd` (go to definition) maps to `RET` and `gi` (go to
+implementation) maps to `C-RET`, like Magit's `magit-diff-visit-file` and
+`magit-diff-visit-worktree-file`. They work on file rows, hunk headers, and hunk
+lines in status, log, and diff buffers.
+
+- **`gd`** — if the cursor's revision is `@`, opens the real working-tree file
+  (editable) at the new-side line. For any other revision it opens a read-only
+  snapshot of the file pinned to that commit (a copy under
+  `.jj/badjuju/blobs/`) at the new-side line. On a `-` (removed) line, or a file
+  the revision deleted, it opens a snapshot of the old side (`<rev>-`) at the
+  old-side line; merge commits fall back to the new side. On a commit row it
+  opens the change diff.
+- **`gi`** — always opens the working-tree file. When the cursor's revision
+  isn't `@`, the line is followed through the changes between that revision and
+  `@` (landing on the nearest surviving line if it was changed or removed). If
+  the file doesn't exist on disk, the server reports `<path> is not present in
+  the working copy`.
 
 ## Syntax highlighting
 

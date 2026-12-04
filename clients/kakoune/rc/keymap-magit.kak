@@ -110,6 +110,10 @@ map global badjuju-status r ': enter-user-mode badjuju-rebase<ret>' \
     -docstring 'rebase…'
 map global badjuju-status c ': enter-user-mode badjuju-commit<ret>' \
     -docstring 'commit…'
+map global badjuju-status <ret> ': lsp-definition<ret>' \
+    -docstring 'visit file (editable at @) or diff at cursor'
+map global badjuju-status i ': lsp-implementation<ret>' \
+    -docstring 'visit working-copy file at cursor'
 map global badjuju-status '?' ': badjuju-help status<ret>' \
     -docstring 'show help'
 
@@ -131,6 +135,10 @@ map global badjuju-log r ': enter-user-mode badjuju-rebase<ret>' \
     -docstring 'rebase…'
 map global badjuju-log c ': enter-user-mode badjuju-commit<ret>' \
     -docstring 'commit…'
+map global badjuju-log <ret> ': lsp-definition<ret>' \
+    -docstring 'visit file (editable at @) or diff at cursor'
+map global badjuju-log i ': lsp-implementation<ret>' \
+    -docstring 'visit working-copy file at cursor'
 map global badjuju-log '?' ': badjuju-help log<ret>' \
     -docstring 'show help'
 
@@ -138,6 +146,10 @@ map global badjuju-log '?' ': badjuju-help log<ret>' \
 
 map global badjuju-diff R ': JJRefresh<ret>'     -docstring 'refresh'
 map global badjuju-diff q ': delete-buffer<ret>' -docstring 'close buffer'
+map global badjuju-diff <ret> ': lsp-definition<ret>' \
+    -docstring 'visit file at cursor (editable at @)'
+map global badjuju-diff i ': lsp-implementation<ret>' \
+    -docstring 'visit working-copy file at cursor'
 map global badjuju-diff '?' ': badjuju-help diff<ret>' \
     -docstring 'show help'
 

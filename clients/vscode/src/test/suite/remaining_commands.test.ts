@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import {
@@ -221,6 +221,73 @@ suite("E2E: remaining client commands", () => {
     );
   });
 
+  // --- RET / Ctrl-RET on file rows (Magit's visit-file / visit-worktree-file) ---
+
+  test("RET on a file row visits the editable working-tree file at @ and a snapshot elsewhere; Ctrl-RET always visits the working-tree file", async () => {
+    writeFileSync(join(ctx.repoPath, "visit-parent.txt"), "parent\n");
+    jj(ctx.repoPath, ["new", "-m", "visit target"]);
+    writeFileSync(join(ctx.repoPath, "visit-wc.txt"), "wc\n");
+
+    await run("badjuju.status.open");
+    const editor = await waitForActiveEditor(
+      (u) =>
+        u.scheme === "badjuju-status" && u.path.endsWith("/status.jujutsu"),
+      "status",
+    );
+    await waitForDocText(
+      editor.document.uri,
+      (t) =>
+        t.includes("\nvisit-wc.txt\n") && t.includes("\nvisit-parent.txt\n"),
+      "status lists both files",
+    );
+    /** Run a location provider on the status row that is exactly `row`. */
+    const visit = async (provider: string, row: string) => {
+      const line = editor.document
+        .getText()
+        .split("\n")
+        .findIndex((l) => l === row);
+      const locations = await vscode.commands.executeCommand<vscode.Location[]>(
+        provider,
+        editor.document.uri,
+        new vscode.Position(line, 0),
+      );
+      assert.strictEqual(locations.length, 1, `${provider} on ${row}`);
+      return locations[0].uri;
+    };
+
+    const atWorkingCopy = await visit(
+      "vscode.executeDefinitionProvider",
+      "visit-wc.txt",
+    );
+    assert.ok(
+      atWorkingCopy.scheme === "file" &&
+        atWorkingCopy.path.endsWith("/visit-wc.txt") &&
+        !atWorkingCopy.path.includes("/.jj/"),
+      `RET at @ opens the working-tree file; got ${atWorkingCopy}`,
+    );
+
+    const atParent = await visit(
+      "vscode.executeDefinitionProvider",
+      "visit-parent.txt",
+    );
+    assert.strictEqual(
+      atParent.scheme,
+      "badjuju-file",
+      `RET at @- opens a snapshot; got ${atParent}`,
+    );
+
+    const worktreeFromParent = await visit(
+      "vscode.executeImplementationProvider",
+      "visit-parent.txt",
+    );
+    assert.ok(
+      worktreeFromParent.scheme === "file" &&
+        worktreeFromParent.path.endsWith("/visit-parent.txt") &&
+        !worktreeFromParent.path.includes("/.jj/"),
+      `Ctrl-RET at @- opens the working-tree file; got ${worktreeFromParent}`,
+    );
+  });
+
   // --- badjuju.help.open ---
 
   /** Run help.open from the buffer type in `uri` and capture the QuickPick. */
@@ -288,7 +355,11 @@ suite("E2E: remaining client commands", () => {
     const byKey = new Map(call.items.map((i) => [i.label, i.description]));
     assert.strictEqual(
       byKey.get("RET"),
-      "apply revset shortcut / goto definition",
+      "apply revset shortcut / visit file or diff at cursor",
+    );
+    assert.strictEqual(
+      byKey.get("Ctrl-RET"),
+      "visit working-copy file at cursor",
     );
     assert.strictEqual(byKey.get("e"), "edit commit at cursor (move @)");
     assert.strictEqual(byKey.get("?"), "show help");
