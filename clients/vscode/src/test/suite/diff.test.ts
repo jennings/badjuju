@@ -1,5 +1,6 @@
 import * as assert from "node:assert";
-import { readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import {
@@ -78,6 +79,50 @@ suite("E2E: virtual diff URI scheme", () => {
       (t) => t.startsWith("COMMIT_ID:"),
       "COMMIT_ID: header",
     );
+  });
+
+  // Exercises the real grammar registry: the jujutsu grammar's DIFF: region
+  // includes `source.diff` from VS Code's built-in diff extension, which only
+  // resolves inside a running VS Code. captureSyntaxTokens reads the file
+  // from disk and picks the grammar by extension, so the server's diff text
+  // is copied to a temp `.jujutsu` file (outside the repo, to keep it out of
+  // jj status).
+  test("diff body lines get the built-in diff grammar's scopes", async () => {
+    const doc = await openChangeDiff();
+    const text = await waitForDocText(
+      doc.uri,
+      (t) => t.includes("\n+hello world"),
+      "+hello world line",
+    );
+    const file = join(
+      mkdtempSync(join(tmpdir(), "badjuju-grammar-")),
+      "diff.jujutsu",
+    );
+    writeFileSync(file, text);
+    const tokens = await vscode.commands.executeCommand<
+      { c: string; t: string }[]
+    >("_workbench.captureSyntaxTokens", vscode.Uri.file(file));
+    // A line may be split into several tokens (e.g. `+` punctuation, then
+    // the text), so match tokens that start the line or begin with `prefix`.
+    const scopesOf = (prefix: string) =>
+      tokens
+        .filter(
+          (tok) =>
+            tok.c.length > 0 &&
+            (tok.c.startsWith(prefix) || prefix.startsWith(tok.c)),
+        )
+        .map((tok) => tok.t)
+        .join(" | ");
+    for (const [prefix, scope] of [
+      ["+hello world", "markup.inserted.diff"],
+      ["@@", "meta.diff.range.unified"],
+      ["diff --git", "meta.diff.header.git"],
+    ]) {
+      assert.ok(
+        scopesOf(prefix).includes(scope),
+        `expected ${scope} on ${JSON.stringify(prefix)}; got ${JSON.stringify(scopesOf(prefix))}`,
+      );
+    }
   });
 
   test("no diff-change-*.jujutsu files written to disk (virtualDiffs is true)", async () => {
