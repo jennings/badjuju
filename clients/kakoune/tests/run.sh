@@ -70,9 +70,9 @@ rm -f "$RF"
 
 # --------------------------------------------------------------------------
 # 3. All :JJ* commands defined — single kak invocation
-#    Shared-dispatch regression guard (mirrors CLAUDE.md's canonical pattern).
+#    Shared-dispatch regression guard (mirrors AGENTS.md's canonical pattern).
 #    State-changing commands: bookmark refresh abandon undo push fetch edit
-#    rebase new next prev unsquash (per CLAUDE.md "Touching shared client code").
+#    rebase new next prev unsquash (per AGENTS.md "Touching shared client code").
 # --------------------------------------------------------------------------
 ALL_CMDS="JJStatus JJNew JJRefresh JJUndo JJFetch JJPush JJAbandon JJEdit JJNext JJPrev JJLog JJUnsquash JJRebaseCommit JJBookmark JJLogFile JJDescribe JJDiff JJDiffCommit JJSquash JJRebaseSource JJCancel JJSquashToggle JJSquashSelectAll JJSquashSelectNone JJSquashCommit JJSquashEditHunk"
 

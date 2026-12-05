@@ -279,7 +279,7 @@ permanent-local flag should still be t, so no second collapse fires."
 (ert-deftest badjuju-keymap-test/setup-folding-also-gates-squash-buffers ()
   "Squash mode shares the setup-folding hook; the gating must cover it too.
 A future shortcut that lumps status and squash together fails *both*
-entries instead of staying invisible (per CLAUDE.md 'Touching shared
+entries instead of staying invisible (per AGENTS.md 'Touching shared
 client code')."
   (let ((idle-timer-calls 0))
     (cl-letf (((symbol-function 'run-with-idle-timer)

@@ -186,7 +186,7 @@ end
 --- async-completion paths. Hard-coded (not glob-expanded) so a new
 --- server-driven buffer must opt in here explicitly, preventing
 --- accidental drift between the server's write set and the client's
---- reload set (per CLAUDE.md "Touching shared client code").
+--- reload set (per AGENTS.md "Touching shared client code").
 local BADJUJU_REFRESH_PATTERNS = {
   '/%.jj/badjuju/status%.jujutsu$',
   '/%.jj/badjuju/log%.jujutsu$',
