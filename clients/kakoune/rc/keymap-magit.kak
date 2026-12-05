@@ -18,6 +18,7 @@ declare-user-mode badjuju-describe
 declare-user-mode badjuju-bookmark
 declare-user-mode badjuju-rebase
 declare-user-mode badjuju-commit
+declare-user-mode badjuju-diff-commit    # diff buffers: reword only
 
 # --- Universal bindings (all badjuju buffers) --------------------------------
 
@@ -150,8 +151,15 @@ map global badjuju-diff <ret> ': lsp-definition<ret>' \
     -docstring 'visit file at cursor (editable at @)'
 map global badjuju-diff i ': lsp-implementation<ret>' \
     -docstring 'visit working-copy file at cursor'
+map global badjuju-diff c ': enter-user-mode badjuju-diff-commit<ret>' \
+    -docstring 'commit…'
 map global badjuju-diff '?' ': badjuju-help diff<ret>' \
     -docstring 'show help'
+
+# Commit chord in diff buffers: only reword applies (the diff buffer's
+# revision is resolved server-side from the buffer's own URI).
+map global badjuju-diff-commit w ': JJDescribe<ret>' \
+    -docstring 'reword (open describe.jujutsu)'
 
 # --- squash window -----------------------------------------------------------
 

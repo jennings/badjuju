@@ -219,6 +219,7 @@ active bindings for that buffer type.
 | Key | Action |
 |-----|--------|
 | `R` | Refresh |
+| `c w` | Reword (describe) the diff's commit |
 | `RET` / `gd` | Visit file at cursor (go to definition) |
 | `C-<return>` | Visit the working-tree file at cursor (`eglot-find-implementation`) |
 | `A` / `M-RET` | Code actions |

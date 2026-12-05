@@ -28,9 +28,11 @@ local STATUS_MAPS = {
 --- window's cursor.
 ---@return table
 local function cursor_arg()
-  local name = vim.api.nvim_buf_get_name(0)
+  -- uri_from_bufnr leaves scheme-bearing names (the virtual
+  -- badjuju-diff:///change/<id> diff buffers) untouched; uri_from_fname would
+  -- mangle them into a bogus file:// URI.
   local cursor_line = vim.api.nvim_win_get_cursor(0)[1] - 1 -- 0-indexed
-  return { cursor = { uri = vim.uri_from_fname(name), line = cursor_line } }
+  return { cursor = { uri = vim.uri_from_bufnr(0), line = cursor_line } }
 end
 
 --- Run a server command for the commit under the cursor, opening the result
@@ -407,10 +409,17 @@ function M.setup_for_buffer(bufnr)
     end
     nmap(bufnr, 'gd', vim.lsp.buf.definition, 'badjuju: go to definition')
   elseif name:match('/%.jj/badjuju/diff%.jujutsu$')
-      or name:match('/%.jj/badjuju/diff%-[a-z]+%-[^/]+%.jujutsu$') then
+      or name:match('/%.jj/badjuju/diff%-[a-z]+%-[^/]+%.jujutsu$')
+      or name:match('^badjuju%-diff:') then
     nmap(bufnr, 'R', '<Cmd>JJRefresh<CR>', 'badjuju: refresh')
     nmap(bufnr, 'q', '<Cmd>bdelete<CR>', 'badjuju: close buffer')
     nmap(bufnr, '?', function() show_help('diff') end, 'badjuju: show help')
+    if profile == 'vim' then
+      nmap(bufnr, 'dd', function() run_at_cursor_split('badjuju.describe') end,
+        'badjuju: describe this diff\'s commit in a split')
+    end
+    nmap(bufnr, 'cw', function() run_at_cursor_split('badjuju.describe') end,
+      'badjuju: commit transient: reword this diff\'s commit')
     nmap(bufnr, 'gd', vim.lsp.buf.definition, 'badjuju: go to definition')
     nmap(bufnr, '<CR>', ret_dispatch, 'badjuju: apply revset shortcut or goto definition')
     nmap(bufnr, '<C-CR>', vim.lsp.buf.implementation, 'badjuju: visit working-copy file at cursor')

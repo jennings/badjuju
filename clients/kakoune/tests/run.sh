@@ -104,7 +104,7 @@ rm -f "$RF"
 # --------------------------------------------------------------------------
 # 4. Magit-profile user-modes declared
 # --------------------------------------------------------------------------
-MODES="badjuju-status badjuju-log badjuju-diff badjuju-squash badjuju-hunk-edit badjuju-describe badjuju-bookmark badjuju-rebase badjuju-commit"
+MODES="badjuju-status badjuju-log badjuju-diff badjuju-squash badjuju-hunk-edit badjuju-describe badjuju-bookmark badjuju-rebase badjuju-commit badjuju-diff-commit"
 
 RF=$(mktemp)
 KAK_SCRIPT="source %{$PLUGIN}"

@@ -153,7 +153,7 @@ static MAGIT_ENTRIES: &[KeymapEntry] = &[
         key: "c w",
         action: "badjuju.describe",
         description: "describe commit (reword)",
-        windows: &["status", "log"],
+        windows: &["status", "log", "diff"],
     },
     // Two-step rebase: pick source + scope, then destination + position.
     KeymapEntry {
@@ -445,7 +445,7 @@ static VIM_ENTRIES: &[KeymapEntry] = &[
         key: "c w",
         action: "badjuju.describe",
         description: "describe commit (reword)",
-        windows: &["status", "log"],
+        windows: &["status", "log", "diff"],
     },
     // Two-step rebase: pick source + scope, then destination + position.
     KeymapEntry {
@@ -494,7 +494,7 @@ static VIM_ENTRIES: &[KeymapEntry] = &[
         key: "dd",
         action: "badjuju.describe",
         description: "describe commit at cursor",
-        windows: &["status", "log"],
+        windows: &["status", "log", "diff"],
     },
     KeymapEntry {
         key: "d",
@@ -780,6 +780,24 @@ mod tests {
             "missing abort key: {keys:?}"
         );
         assert!(keys.contains(&"?"), "missing help key: {keys:?}");
+    }
+
+    #[test]
+    fn diff_window_has_describe_key() {
+        for (profile, keys) in [
+            (KeymapProfile::Magit, &["c w"][..]),
+            (KeymapProfile::Vim, &["c w", "dd"][..]),
+        ] {
+            let entries = entries_for_window(&profile, "diff");
+            for key in keys {
+                assert!(
+                    entries
+                        .iter()
+                        .any(|e| e.key == *key && e.action == "badjuju.describe"),
+                    "missing `{key}` describe in {profile:?} diff window"
+                );
+            }
+        }
     }
 
     #[test]

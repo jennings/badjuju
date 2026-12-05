@@ -176,6 +176,7 @@ eglot-managed buffers).
 
 | Key | Action |
 | --- | ------ |
+| `c w` | Reword (describe) the diffed commit |
 | `R` | Refresh |
 | `RET` / `gd` | Visit file at cursor (go to definition) |
 | `C-<return>` | Visit the working-tree file at cursor (`eglot-find-implementation`) |

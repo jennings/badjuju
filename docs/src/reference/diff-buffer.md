@@ -34,11 +34,27 @@ Commit diffs are never refreshed.
 ## Layout
 
 ```
+CHANGE_ID: <change-id>        (COMMIT_ID: <commit-id> for a commit diff)
+
+DESCRIPTION:
+
+    <commit description, indented four spaces>
+
+DIFF:
+
 <jj diff -r <rev> output>
 ```
 
-That's it — the buffer is just whatever `jj diff` printed. Press `?`
-in the buffer to see the active key bindings.
+- **Header** — the change or commit ID the buffer is pinned to. Every
+  command run from the buffer targets this revision, wherever the
+  cursor is.
+- **DESCRIPTION** — the full commit message, indented like `jj show`.
+  A commit without one shows `(no description set)`. In a change diff
+  it updates on every amend, including a reword; a commit diff keeps the
+  description its commit had.
+- **DIFF** — whatever `jj diff` printed.
+
+Press `?` in the buffer to see the active key bindings.
 
 ## Opening multiple diffs
 
@@ -59,9 +75,14 @@ The diff buffer has a minimal key map:
 
 | Key | Action |
 | --- | ------ |
+| `c w` (vim profile: also `dd`) | Reword: open `describe.jujutsu` for the diffed revision |
 | `R` | Refresh (re-runs `jj diff` for the same revision) |
 | `q` | Close window |
 | `?` | Show key binding help |
+
+Rewording from a commit diff rewrites that commit, so jj gives it a new
+commit ID; the pinned buffer keeps showing the old snapshot. Rewording
+from a change diff refreshes the buffer with the new description.
 
 `RET` / `C-RET` visit the file at the cursor: `RET` opens the file at
 the diffed revision (the editable working-tree file if it's `@`, a

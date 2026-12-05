@@ -100,8 +100,9 @@ Inspired by Magit/Lazygit conventions.
 
 #### `diff.jujutsu`
 
-| Key     | Action                |
-| ------- | --------------------- |
+| Key          | Action                                                  |
+| ------------ | ------------------------------------------------------- |
+| `c w`        | Describe (reword) the diff's commit                     |
 | `R`     | Refresh               |
 | `Enter` | Visit file at cursor (go to definition) |
 | `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
@@ -185,7 +186,18 @@ Two entries in the `?` help are not bound in VS Code: `l f` (log for file at cur
 | `q`                                             | Close window                                                      |
 | `?`                                             | Show key binding help                                             |
 
-#### `diff.jujutsu`, squash window, and `describe.jujutsu`
+#### `diff.jujutsu`
+
+| Key             | Action                                                  |
+| --------------- | ------------------------------------------------------- |
+| `d d` / `c w`   | Describe (reword) the diff's commit                     |
+| `R`             | Refresh                                                 |
+| `Enter`         | Visit file at cursor (go to definition)                 |
+| `Ctrl+Enter`    | Visit the working-tree file at cursor (go to implementation) |
+| `q`             | Close window                                            |
+| `?`             | Show key binding help                                   |
+
+#### Squash window and `describe.jujutsu`
 
 Same bindings as the `magit` profile (see above).
 

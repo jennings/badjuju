@@ -1,7 +1,9 @@
 import * as assert from "node:assert";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import * as vscode from "vscode";
 import {
+  jj,
   run,
   useIsolatedRepo,
   waitForActiveEditor,
@@ -88,6 +90,58 @@ suite("E2E: virtual diff URI scheme", () => {
       diskDiffs,
       [],
       `Unexpected disk diff files (virtualDiffs should prevent these): ${diskDiffs}`,
+    );
+  });
+
+  test("diff buffer shows the description and badjuju.describe.open describes the diff's revision, not @", async () => {
+    const message = `Diff describe ${Date.now()}`;
+    jj(ctx.repoPath, ["describe", "-m", message]);
+
+    const doc = await openChangeDiff();
+    const text = await waitForDocText(
+      doc.uri,
+      (t) => t.includes(message),
+      "DESCRIPTION section with the commit description",
+    );
+    const descIdx = text.indexOf("DESCRIPTION:");
+    assert.ok(
+      descIdx >= 0 && descIdx < text.indexOf("DIFF:"),
+      `DESCRIPTION: must come before DIFF:\n${text}`,
+    );
+    assert.ok(
+      text.includes(`    ${message}`),
+      `description must be indented 4 spaces:\n${text}`,
+    );
+    const changeId = /^CHANGE_ID: (\S+)/.exec(text)?.[1];
+    assert.ok(changeId, `no CHANGE_ID header:\n${text}`);
+
+    // Move @ off the diffed change: a describe that ignored the diff buffer
+    // would now target the new, empty @ instead.
+    jj(ctx.repoPath, ["new"]);
+
+    await vscode.window.showTextDocument(doc, {
+      viewColumn: vscode.ViewColumn.Beside,
+      preview: false,
+    });
+    await waitForActiveEditor(
+      (u) => u.toString() === doc.uri.toString(),
+      "the diff editor",
+    );
+    await run("badjuju.describe.open");
+    const describe = await waitForActiveEditor(
+      (u) => u.path.endsWith("/describe.jujutsu"),
+      "describe.jujutsu",
+    );
+    // describe.jujutsu may still be loaded from an earlier suite; wait for
+    // VS Code to pick up the server's rewrite before asserting on it.
+    const describeText = await waitForDocText(
+      describe.document.uri,
+      (t) => t.includes(`JJ: revision: ${changeId}`),
+      `describe.jujutsu targeting ${changeId}`,
+    );
+    assert.ok(
+      describeText.startsWith(message),
+      `describe buffer must hold the diffed commit's description:\n${describeText}`,
     );
   });
 });

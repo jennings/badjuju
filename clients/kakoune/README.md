@@ -110,6 +110,11 @@ With a `*.jujutsu` buffer active, press `<space>` to enter the `badjuju`
 user-mode. See the [Kakoune docs page](../../docs/src/clients/kakoune.md)
 for the full keymap reference.
 
+In change/commit diff buffers (`diff-change-<id>.jujutsu`, `diff-commit-<id>.jujutsu`),
+which show the commit description in a `DESCRIPTION:` section above `DIFF:`,
+reword the diff's revision with `<space> c w` (magit profile) or `<space> d d`
+(vim profile); both run `:JJDescribe`.
+
 Set the profile before sourcing the plugin:
 
 ```kak

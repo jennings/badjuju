@@ -90,6 +90,18 @@
   (should (equal (caar badjuju-test-calls) "badjuju.describe"))
   (should (plist-member (car (cadar badjuju-test-calls)) :cursor)))
 
+(ert-deftest badjuju-test/describe-in-diff-buffer-sends-diff-uri ()
+  "Describe from a virtual diff buffer ships the buffer's `badjuju-diff:' URI."
+  (badjuju-test--with-captured-run
+    (with-temp-buffer
+      (setq buffer-file-name "badjuju-diff:///change/abc")
+      (badjuju-diff-mode)
+      (badjuju-describe)))
+  (should (equal (caar badjuju-test-calls) "badjuju.describe"))
+  (should (equal (plist-get (plist-get (car (cadar badjuju-test-calls)) :cursor)
+                            :uri)
+                 "badjuju-diff:///change/abc")))
+
 (ert-deftest badjuju-test/diff-no-cursor-outside-buffer ()
   (badjuju-test--with-captured-run
     (with-temp-buffer (badjuju-diff)))

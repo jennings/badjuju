@@ -79,6 +79,9 @@ fn is_squash_uri(uri: &str) -> bool {
 }
 
 fn is_diff_uri(uri: &str) -> bool {
+    if parse_diff_uri(uri).is_ok() {
+        return true;
+    }
     let name = uri.rsplit('/').next().unwrap_or(uri);
     if name == "diff.jujutsu" {
         return true;
@@ -92,6 +95,47 @@ fn is_diff_uri(uri: &str) -> bool {
         }
     }
     false
+}
+
+/// Parsed `badjuju-diff:` URI variant.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DiffUriKind<'a> {
+    Change(&'a str),
+    Commit(&'a str),
+}
+
+impl<'a> DiffUriKind<'a> {
+    /// The change-id or commit-id the URI names; either is a valid jj revision.
+    pub fn id(&self) -> &'a str {
+        match self {
+            Self::Change(id) | Self::Commit(id) => id,
+        }
+    }
+}
+
+/// Parse a `badjuju-diff:` URI. Accepts both the canonical three-slash form
+/// (`badjuju-diff:///change/<id>`) and the one-slash form
+/// (`badjuju-diff:/change/<id>`); VS Code's `Uri.toString()` normalizes
+/// empty-authority URIs to the latter, so the client may send either.
+pub fn parse_diff_uri(uri: &str) -> std::result::Result<DiffUriKind<'_>, String> {
+    let path = uri
+        .strip_prefix("badjuju-diff:///")
+        .or_else(|| uri.strip_prefix("badjuju-diff:/"))
+        .ok_or_else(|| format!("unsupported URI scheme: {uri}"))?;
+
+    if let Some(id) = path.strip_prefix("change/") {
+        if id.is_empty() {
+            return Err("empty change-id in URI".to_string());
+        }
+        Ok(DiffUriKind::Change(id))
+    } else if let Some(id) = path.strip_prefix("commit/") {
+        if id.is_empty() {
+            return Err("empty commit-id in URI".to_string());
+        }
+        Ok(DiffUriKind::Commit(id))
+    } else {
+        Err(format!("unrecognized badjuju-diff path: {path}"))
+    }
 }
 
 /// A `JJ: <Label>: <revset>` shortcut line in `log.jujutsu`.
@@ -1081,6 +1125,57 @@ fn parse_log_shortcut(line: &str) -> Option<LogShortcut> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_diff_uri_three_slash_change() {
+        assert_eq!(
+            parse_diff_uri("badjuju-diff:///change/abc123").unwrap(),
+            DiffUriKind::Change("abc123")
+        );
+    }
+
+    #[test]
+    fn parse_diff_uri_one_slash_change() {
+        // VS Code normalizes empty-authority URIs to `scheme:/path`.
+        assert_eq!(
+            parse_diff_uri("badjuju-diff:/change/abc123").unwrap(),
+            DiffUriKind::Change("abc123")
+        );
+    }
+
+    #[test]
+    fn parse_diff_uri_three_slash_commit() {
+        assert_eq!(
+            parse_diff_uri("badjuju-diff:///commit/deadbeef").unwrap(),
+            DiffUriKind::Commit("deadbeef")
+        );
+    }
+
+    #[test]
+    fn parse_diff_uri_one_slash_commit() {
+        assert_eq!(
+            parse_diff_uri("badjuju-diff:/commit/deadbeef").unwrap(),
+            DiffUriKind::Commit("deadbeef")
+        );
+    }
+
+    #[test]
+    fn parse_diff_uri_wrong_scheme_errors() {
+        assert!(parse_diff_uri("file:///foo").is_err());
+        assert!(parse_diff_uri("badjuju-status:///x").is_err());
+    }
+
+    #[test]
+    fn parse_diff_uri_empty_id_errors() {
+        assert!(parse_diff_uri("badjuju-diff:///change/").is_err());
+        assert!(parse_diff_uri("badjuju-diff:///commit/").is_err());
+        assert!(parse_diff_uri("badjuju-diff:/change/").is_err());
+    }
+
+    #[test]
+    fn parse_diff_uri_unknown_path_errors() {
+        assert!(parse_diff_uri("badjuju-diff:///foobar/x").is_err());
+    }
 
     // --- BufferKind ---
 

@@ -16,11 +16,19 @@
 
 ;;; Cursor argument
 
+(defconst badjuju-commands--virtual-uri-regexp "\\`badjuju-\\(diff\\|file\\):"
+  "Matches buffer names that already are server-side virtual URIs.")
+
 (defun badjuju-commands-cursor-arg ()
   "Build a cursor-form argument for the current buffer position.
-Returns a plist (:cursor (:uri URI :line LINE)) where LINE is 0-indexed."
+Returns a plist (:cursor (:uri URI :line LINE)) where LINE is 0-indexed.
+Virtual buffers (`badjuju-diff:' / `badjuju-file:') use their URI as-is;
+all other file buffers are converted to a `file://' URI."
   (let* ((file (buffer-file-name))
-         (uri (when file (concat "file://" (url-encode-url file))))
+         (uri (cond
+               ((null file) nil)
+               ((string-match-p badjuju-commands--virtual-uri-regexp file) file)
+               (t (concat "file://" (url-encode-url file)))))
          (line (1- (line-number-at-pos))))
     (list :cursor (list :uri (or uri "") :line line))))
 
