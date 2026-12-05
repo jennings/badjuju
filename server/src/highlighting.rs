@@ -48,11 +48,20 @@ const GRAPH_CHARS: &[char] = &[
     '@', '*', '│', '◆', '○', '●', '◉', '~', '…', '╭', '╮', '╯', '╰', '├', '─', '┤', '┬', '┴', '┼',
 ];
 
+/// Header line that opens the unified-diff body of a diff buffer. Everything
+/// after it is `jj diff --git` output.
+const DIFF_SECTION_HEADER: &str = "DIFF:";
+
 /// Compute LSP semantic tokens for the given buffer text.
 ///
 /// `kind` is accepted for forward-compat but does not currently influence the
 /// scanner — every `*.jujutsu` buffer follows the same line shape, so one
 /// scanner serves all three.
+///
+/// Lines after a `DIFF:` header emit no tokens: they are unified-diff content
+/// (highlighted client-side, e.g. by the VS Code grammar embedding
+/// `source.diff`), and the jj-atom scanner would mis-color source text that
+/// happens to look like change-ids, commit-ids, or bookmarks.
 pub fn semantic_tokens(content: &str, _kind: BufferKind) -> Vec<SemanticToken> {
     let mut out = Vec::new();
     let mut prev_line: u32 = 0;
@@ -73,6 +82,9 @@ pub fn semantic_tokens(content: &str, _kind: BufferKind) -> Vec<SemanticToken> {
             });
             prev_line = line_idx;
             prev_col = col;
+        }
+        if line == DIFF_SECTION_HEADER {
+            break;
         }
     }
     out
@@ -515,6 +527,30 @@ mod tests {
         fn plain_text_emits_no_tokens() {
             let toks = decode(&semantic_tokens("hello world\n", BufferKind::Diff));
             assert_eq!(toks, vec![]);
+        }
+
+        /// The diff body is highlighted client-side; jj-atom tokens there
+        /// (8-letter words as change-ids, hex as commit-ids, `[x]` as
+        /// bookmarks) would paint over the diff colors.
+        #[test]
+        fn diff_body_emits_no_tokens() {
+            let content = "COMMIT_ID: 1234abcd\n\
+                           \n\
+                           DIFF:\n\
+                           \n\
+                           diff --git a/x.rs b/x.rs\n\
+                           @@ -1,1 +1,1 @@\n\
+                           -function [main] 1234567abc\n\
+                           +STATUS: absolute\n";
+            let toks = decode(&semantic_tokens(content, BufferKind::Diff));
+            assert!(
+                toks.contains(&(2, 0, 5, TT_KEYWORD, 0)),
+                "DIFF: header still highlighted; got {toks:?}"
+            );
+            assert!(
+                toks.iter().all(|&(line, ..)| line <= 2),
+                "tokens emitted inside diff body: {toks:?}"
+            );
         }
     }
 

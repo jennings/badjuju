@@ -208,10 +208,11 @@ impl Jj {
         Ok(())
     }
 
-    /// Show the diff for a single revision (`jj diff -r REV`). Returns the
-    /// rendered diff text; uses the workspace's default diff renderer.
+    /// Show the diff for a single revision (`jj diff -r REV --git`). Pinned to
+    /// git format regardless of the user's `ui.diff-formatter`: diff buffers
+    /// are parsed (folds, cursor, hunks) and highlighted as unified diffs.
     pub fn diff(&self, revision: &str) -> Result<String, JjError> {
-        self.run(&["diff", "--revisions", revision])
+        self.run(&["diff", "--revisions", revision, "--git"])
     }
 
     /// Resolve a revision expression to its full change ID (32-char z-base-32).
@@ -507,10 +508,11 @@ impl Jj {
         Ok(paths)
     }
 
-    /// Show the unified diff for a single file in a revision.
-    /// Returns the diff text (empty string if no changes to that file).
+    /// Show the git-format diff for a single file in a revision, regardless of
+    /// the user's `ui.diff-formatter`. Returns the diff text (empty string if
+    /// no changes to that file).
     pub fn diff_file(&self, rev: &str, path: &str) -> Result<String, JjError> {
-        self.run(&["diff", "--revisions", rev, "--", path])
+        self.run(&["diff", "--revisions", rev, "--git", "--", path])
     }
 
     /// Read a file's content at a specific revision (`jj file show -r REV PATH`).
@@ -771,6 +773,32 @@ mod tests {
         assert!(
             !out.contains("USER_TEMPLATE"),
             "user templates.log leaked into output:\n{out}"
+        );
+    }
+
+    /// Diff buffers and status hunks are parsed as git-format unified diffs,
+    /// so a user's `ui.diff-formatter` (jj defaults to `:color-words`) must
+    /// not leak into `diff` / `diff_file` output.
+    #[test]
+    fn diff_pins_git_format_against_user_formatter() {
+        let dir = tempfile::tempdir().unwrap();
+        let jj = init_jj_repo(dir.path());
+        std::fs::write(
+            dir.path().join(".jj/repo/config.toml"),
+            "[ui]\ndiff-formatter = ':color-words'\n",
+        )
+        .expect("write config.toml failed");
+        std::fs::write(dir.path().join("file.txt"), "hello\n").unwrap();
+
+        let out = jj.diff("@").expect("diff failed");
+        assert!(
+            out.starts_with("diff --git a/file.txt b/file.txt\n") && out.contains("\n+hello\n"),
+            "expected git-format diff; got:\n{out}"
+        );
+        let out = jj.diff_file("@", "file.txt").expect("diff_file failed");
+        assert!(
+            out.starts_with("diff --git a/file.txt b/file.txt\n") && out.contains("\n+hello\n"),
+            "expected git-format diff_file; got:\n{out}"
         );
     }
 

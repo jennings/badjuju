@@ -42,7 +42,7 @@ DESCRIPTION:
 
 DIFF:
 
-<jj diff -r <rev> output>
+<jj diff -r <rev> --git output>
 ```
 
 - **Header** — the change or commit ID the buffer is pinned to. Every
@@ -52,9 +52,17 @@ DIFF:
   A commit without one shows `(no description set)`. In a change diff
   it updates on every amend, including a reword; a commit diff keeps the
   description its commit had.
-- **DIFF** — whatever `jj diff` printed.
+- **DIFF** — always git-format (unified) output, regardless of your
+  `ui.diff-formatter` setting in jj's config.
 
 Press `?` in the buffer to see the active key bindings.
+
+## Highlighting
+
+In VS Code, everything after `DIFF:` is highlighted with the built-in
+diff grammar, so added, removed, hunk-header, and file-header lines
+take your color theme's diff colors. Other clients don't apply diff
+colors yet.
 
 ## Opening multiple diffs
 

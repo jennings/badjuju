@@ -3,6 +3,7 @@
   "name": "Jujutsu VCS",
   "scopeName": "source.jujutsu",
   "patterns": [
+    { "include": "#diff-section" },
     { "include": "#jj-comment" },
     { "include": "#section-header" },
     { "include": "#file-status" },
@@ -13,6 +14,15 @@
     { "include": "#graph-chars" }
   ],
   "repository": {
+    "diff-section": {
+      "comment": "Diff buffers end with `DIFF:` followed by `jj diff --git` output through end of file. `(?!)` never matches, so the region never closes. source.diff ships with VS Code's built-in diff extension.",
+      "begin": "^(DIFF):$",
+      "beginCaptures": {
+        "1": { "name": "keyword.other.section.jujutsu" }
+      },
+      "end": "(?!)",
+      "patterns": [{ "include": "source.diff" }]
+    },
     "jj-comment": {
       "name": "comment.line.jj.jujutsu",
       "match": "^JJ:.*$"
