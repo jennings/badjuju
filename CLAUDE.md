@@ -15,9 +15,12 @@ authoritative.
 
 ## Build & Test
 
-> Don't have `redo` installed? Run `./do <target>` instead of `redo <target>`
-> anywhere below. The repo ships `./do` as a self-contained shell-script
-> fallback — no install required.
+Use `redo <target>` to run builds. If `redo` is not installed, run `./do
+<target>` instead. **NEVER run `./do` when `redo` is on PATH** (`command -v
+redo`). `./do` never rebuilds existing targets, and redo then treats the files
+it wrote as hand-made sources and refuses to rebuild them, so stale artifacts
+(e.g. an old VSIX) get installed silently. Recovery: delete the stale target,
+then `redo` it.
 
 ```bash
 # Install JS dependencies
