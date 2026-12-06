@@ -290,6 +290,141 @@ describe('keymap.setup_for_buffer', function()
   end)
 end)
 
+describe('diff buffer describe binding', function()
+  local badjuju = require('badjuju')
+
+  local function with_profile(profile, fn)
+    local original = badjuju.config.keymap_profile
+    badjuju.config.keymap_profile = profile
+    local ok, err = pcall(fn)
+    badjuju.config.keymap_profile = original
+    assert(ok, err)
+  end
+
+  local function open_virtual_diff(name, lines)
+    vim.cmd.enew()
+    vim.api.nvim_buf_set_name(0, name)
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, lines or { 'CHANGE_ID: abc', '', 'DESCRIPTION:' })
+    keymap.setup_for_buffer(0)
+    return vim.api.nvim_get_current_buf()
+  end
+
+  local function describe_callback(bufnr, key)
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, 'n')) do
+      if m.lhs == key and m.callback then
+        return m.callback
+      end
+    end
+    return nil
+  end
+
+  local function run_and_capture(bufnr, key, row)
+    vim.api.nvim_win_set_cursor(0, { row, 0 })
+    local captured = {}
+    local original = badjuju.execute
+    badjuju.execute = function(command, args, opts)
+      captured[#captured + 1] = { command = command, args = args, opts = opts }
+    end
+    local cb = describe_callback(bufnr, key)
+    assert.is_not_nil(cb, 'expected callback for ' .. key)
+    local ok, err = pcall(cb)
+    badjuju.execute = original
+    assert(ok, err)
+    return captured
+  end
+
+  it('magit profile binds cw (not dd) on diff buffers', function()
+    with_profile('magit', function()
+      for _, relative in ipairs({
+        '.jj/badjuju/diff.jujutsu',
+        '.jj/badjuju/diff-change-abcdef.jujutsu',
+        '.jj/badjuju/diff-commit-abcdef.jujutsu',
+      }) do
+        local buf = open_named(relative)
+        assert.is_true(has_buffer_map(buf, 'cw'), 'expected cw on ' .. relative)
+        assert.is_false(has_buffer_map(buf, 'dd'), 'magit profile must not bind dd on ' .. relative)
+      end
+    end)
+  end)
+
+  it('vim profile binds dd and cw on diff buffers', function()
+    with_profile('vim', function()
+      for _, relative in ipairs({
+        '.jj/badjuju/diff.jujutsu',
+        '.jj/badjuju/diff-change-abcdef.jujutsu',
+        '.jj/badjuju/diff-commit-abcdef.jujutsu',
+      }) do
+        local buf = open_named(relative)
+        assert.is_true(has_buffer_map(buf, 'dd'), 'expected dd on ' .. relative)
+        assert.is_true(has_buffer_map(buf, 'cw'), 'expected cw on ' .. relative)
+      end
+    end)
+  end)
+
+  it('vim profile does not bind a bare d on diff buffers (dd needs no prefix conflict)', function()
+    with_profile('vim', function()
+      local buf = open_named('.jj/badjuju/diff-change-abcdef.jujutsu')
+      assert.is_false(has_buffer_map(buf, 'd'), 'diff buffers must not bind a single d')
+    end)
+  end)
+
+  it('none profile binds nothing on diff buffers', function()
+    with_profile('none', function()
+      local buf = open_named('.jj/badjuju/diff-change-abcdef.jujutsu')
+      assert.is_false(has_buffer_map(buf, 'cw'))
+      assert.is_false(has_buffer_map(buf, 'dd'))
+    end)
+  end)
+
+  for _, case in ipairs({
+    { form = 'badjuju-diff:///change/', profile = 'magit', key = 'cw' },
+    { form = 'badjuju-diff:///change/', profile = 'vim', key = 'dd' },
+    { form = 'badjuju-diff:///change/', profile = 'vim', key = 'cw' },
+    { form = 'badjuju-diff:///commit/', profile = 'magit', key = 'cw' },
+  }) do
+    it(
+      case.profile .. ' ' .. case.key .. ' on ' .. case.form
+        .. '<id> sends the virtual URI (not file://) to badjuju.describe',
+      function()
+        with_profile(case.profile, function()
+          -- Unique id per run: buffer names must not collide across cases.
+          counter = counter + 1
+          local name = case.form .. 'abcdef' .. counter
+          local buf = open_virtual_diff(name, {
+            'CHANGE_ID: abcdef',
+            '',
+            'DESCRIPTION:',
+            '',
+            '    hello',
+            '',
+            'DIFF:',
+          })
+          local captured = run_and_capture(buf, case.key, 5)
+
+          assert.are.equal(1, #captured, 'expected exactly one execute call')
+          assert.are.equal('badjuju.describe', captured[1].command)
+          assert.are.equal('h', captured[1].opts.split)
+          local arg = captured[1].args[1]
+          assert.are.equal(name, arg.cursor.uri,
+            'cursor uri must be the virtual diff URI, got ' .. tostring(arg.cursor.uri))
+          assert.are.equal(4, arg.cursor.line, 'cursor line is 0-indexed (row 5 -> 4)')
+        end)
+      end
+    )
+  end
+
+  it('physical diff buffers still send a file:// cursor URI', function()
+    with_profile('magit', function()
+      vim.cmd.enew()
+      local path = unique_path('.jj/badjuju/diff-change-abcdef.jujutsu')
+      vim.api.nvim_buf_set_name(0, path)
+      keymap.setup_for_buffer(0)
+      local captured = run_and_capture(vim.api.nvim_get_current_buf(), 'cw', 1)
+      assert.are.equal(vim.uri_from_fname(path), captured[1].args[1].cursor.uri)
+    end)
+  end)
+end)
+
 describe('revision-scoped hotkeys send cursor-form', function()
   local badjuju = require('badjuju')
 

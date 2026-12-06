@@ -27,6 +27,7 @@ import { resolveServerCommand } from "./lib/serverPath";
 import {
   DIFF_SCHEME,
   FILE_SCHEME,
+  isDiffFile,
   isLogFile,
   isReadonlyOutput,
   isSquashFile,
@@ -172,14 +173,25 @@ async function openServerResult(
  * cursor when it sits in a status or log buffer. Returns `undefined` if no
  * such editor — callers should fall through to a default (empty arguments,
  * server defaults to `@`).
+ *
+ * Diff buffers are excluded unless `opts.includeDiff` is set: only commands
+ * whose server side resolves a diff URI to the diff's revision (describe)
+ * opt in. For the rest (squash, edit, abandon, ...) a diff cursor would
+ * change what the command targets.
  */
-function cursorArgsForActiveEditor():
-  | [{ cursor: { uri: string; line: number } }]
-  | undefined {
+function cursorArgsForActiveEditor(
+  opts: { includeDiff?: boolean } = {},
+): [{ cursor: { uri: string; line: number } }] | undefined {
   const editor = window.activeTextEditor;
   if (!editor) return undefined;
   const uri = editor.document.uri;
-  if (!isStatusFile(uri) && !isLogFile(uri)) return undefined;
+  if (
+    !isStatusFile(uri) &&
+    !isLogFile(uri) &&
+    !(opts.includeDiff && isDiffFile(uri))
+  ) {
+    return undefined;
+  }
   // Send the editor's own URI (badjuju-status: for status/log). The server
   // resolves the line against its synced copy of that document, i.e. exactly
   // what the user is looking at. Sending the file:// form made it read the
@@ -357,7 +369,7 @@ export async function activate(context: ExtensionContext): Promise<BadjujuApi> {
       await openServerResult(result as string);
     }),
     commands.registerCommand("badjuju.describe.open", async () => {
-      const args = cursorArgsForActiveEditor() ?? [];
+      const args = cursorArgsForActiveEditor({ includeDiff: true }) ?? [];
       try {
         const result = await client.sendRequest("workspace/executeCommand", {
           command: "badjuju.describe",

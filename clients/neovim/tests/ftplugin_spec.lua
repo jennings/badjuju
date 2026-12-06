@@ -101,7 +101,7 @@ describe('ftplugin/jujutsu.lua', function()
 
   -- Iterate over both buffer kinds that drive folds. A future shortcut that
   -- lumps them together fails *every* entry instead of staying invisible
-  -- until a user reports it (per CLAUDE.md "Touching shared client code").
+  -- until a user reports it (per AGENTS.md "Touching shared client code").
   local FOLD_BUFFER_KINDS = {
     '.jj/badjuju/status.jujutsu',
     '.jj/badjuju/squash/abc123.jujutsu',

@@ -148,6 +148,7 @@ not bound in VS Code yet; see
 
 | Key | Action |
 | --- | ------ |
+| `c w` | Reword (describe) the diffed commit |
 | `R` | Refresh |
 | `Enter` | Visit file at cursor (go to definition) |
 | `Ctrl+Enter` | Visit the working-tree file at cursor (go to implementation) |
@@ -239,7 +240,7 @@ immediately, so binding `d` would make the `d d` chord unreachable; use
 #### `diff.jujutsu`, squash window, and `describe.jujutsu`
 
 Same bindings as the `magit` profile (squash window `Tab` only folds in
-Normal mode).
+Normal mode). Diff buffers also accept `d d` to reword the diffed commit.
 
 The palette-only commands `badjuju.next.open`, `badjuju.next.edit`,
 `badjuju.prev.open` and `badjuju.prev.edit` have no default keybinding in

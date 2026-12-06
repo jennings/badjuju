@@ -40,6 +40,16 @@
            (cur (plist-get arg :cursor)))
       (should (equal (plist-get cur :uri) "")))))
 
+(ert-deftest badjuju-commands-test/cursor-arg-virtual-diff-uri-verbatim ()
+  "A virtual diff buffer sends its own `badjuju-diff:' URI, never a
+`file://' conversion of the buffer name (regression: describe in diff buffers)."
+  (dolist (name '("badjuju-diff:///change/abc" "badjuju-diff:///commit/def"))
+    (with-temp-buffer
+      (setq buffer-file-name name)
+      (should (equal (plist-get (plist-get (badjuju-commands-cursor-arg) :cursor)
+                                :uri)
+                     name)))))
+
 ;;; --open-uri dispatch
 
 (ert-deftest badjuju-commands-test/open-uri-virtual-diff ()

@@ -1513,12 +1513,7 @@ pub fn run_diff_commit(
 ) -> Result<(String, DiffTarget), CommandError> {
     let rev = revision_or_at(revision);
     let commit_id = jj.commit_id_of(rev)?;
-    let output = jj.diff(&commit_id)?;
-    let content = format!(
-        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n",
-        commit_id,
-        output.trim_end(),
-    );
+    let content = diff_content_for_commit(jj, &commit_id)?;
     let dir = badjuju_dir(workspace)?;
     let path = dir.join(format!("diff-commit-{}.jujutsu", short_id(&commit_id)));
     std::fs::write(&path, &content)?;
@@ -1553,23 +1548,48 @@ pub fn run_diff_commit_virtual(
 /// Generate the text content of a change-mode diff without writing to disk.
 /// Used by the `workspace/textDocumentContent` handler for `badjuju-diff:` URIs.
 pub fn diff_content_for_change(jj: &Jj, change_id: &str) -> Result<String, CommandError> {
-    let output = jj.diff(change_id)?;
-    Ok(format!(
-        "CHANGE_ID: {}\n\nDIFF:\n\n{}\n",
-        change_id,
-        output.trim_end(),
-    ))
+    diff_buffer_content(jj, "CHANGE_ID", change_id)
 }
 
 /// Generate the text content of a commit-mode diff without writing to disk.
 /// Used by the `workspace/textDocumentContent` handler for `badjuju-diff:` URIs.
 pub fn diff_content_for_commit(jj: &Jj, commit_id: &str) -> Result<String, CommandError> {
-    let output = jj.diff(commit_id)?;
+    diff_buffer_content(jj, "COMMIT_ID", commit_id)
+}
+
+/// Render a diff buffer: the `<id_label>: <id>` header (parsed back by
+/// `cursor::revision_at_line`), a DESCRIPTION section, then the DIFF section.
+/// Description lines are indented four spaces, as in `jj show`, so a line
+/// such as `diff --git …`, `+foo` or `M src/x` in a message is never mistaken
+/// for diff or file-status syntax by the cursor parsers and highlighters.
+fn diff_buffer_content(jj: &Jj, id_label: &str, id: &str) -> Result<String, CommandError> {
+    let description = jj.describe_get(id)?;
+    let diff = jj.diff(id)?;
     Ok(format!(
-        "COMMIT_ID: {}\n\nDIFF:\n\n{}\n",
-        commit_id,
-        output.trim_end(),
+        "{id_label}: {id}\n\nDESCRIPTION:\n\n{}\n\nDIFF:\n\n{}\n",
+        indent_description(&description),
+        diff.trim_end(),
     ))
+}
+
+/// Indent each description line by four spaces, leaving blank lines empty.
+/// An empty description renders as jj's `(no description set)` marker.
+fn indent_description(description: &str) -> String {
+    let description = description.trim_end();
+    if description.trim().is_empty() {
+        return "    (no description set)".to_string();
+    }
+    description
+        .lines()
+        .map(|line| {
+            if line.trim().is_empty() {
+                String::new()
+            } else {
+                format!("    {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Resolve `revision` to a commit-id and return the virtual file-blob URI
@@ -1749,8 +1769,13 @@ pub fn run_describe(jj: &Jj, workspace: &Path, revision: &str) -> Result<String,
 /// Run `badjuju.refresh`: regenerate the file identified by `uri`.
 /// For status.jujutsu → regenerate status. For log.jujutsu → re-run log with current REVSET header.
 /// For diff-change-*.jujutsu → re-run change diff. For diff-commit-*.jujutsu → re-run commit diff.
+/// A virtual `badjuju-diff:` URI is returned unchanged: its content is
+/// rendered fresh whenever the client fetches it.
 /// Falls back to status when the URI doesn't decode to a known badjuju buffer.
 pub fn run_refresh(jj: &Jj, workspace: &Path, uri: &str) -> Result<String, CommandError> {
+    if cursor::parse_diff_uri(uri).is_ok() {
+        return Ok(uri.to_string());
+    }
     let Some(path) = path_from_uri(uri) else {
         return run_status(jj, workspace);
     };
@@ -2283,7 +2308,8 @@ pub fn parse_cursor_arg(
 /// Resolve a revision argument. Accepts either a literal revision string
 /// (e.g. `"@-"` from CLI user commands or pre-resolved code actions), a
 /// `{cursor:{uri,line}}` object, or a missing / null arg (defaults to empty
-/// → `@` downstream).
+/// → `@` downstream). A cursor in a virtual `badjuju-diff:` buffer resolves
+/// to the id in its URI, so no synced copy of the document is needed.
 pub fn resolve_revision_arg<F>(
     arg: Option<&serde_json::Value>,
     doc_lookup: F,
@@ -2297,6 +2323,9 @@ where
     let Some(cp) = parse_cursor_arg(arg)? else {
         return Ok(String::new());
     };
+    if let Ok(diff) = cursor::parse_diff_uri(&cp.uri) {
+        return Ok(diff.id().to_string());
+    }
     let kind = BufferKind::from_uri(&cp.uri)
         .ok_or_else(|| CursorResolveError::UnsupportedBuffer(cp.uri.clone()))?;
     let content =
@@ -2935,6 +2964,59 @@ mod tests {
         );
     }
 
+    /// Both diff kinds show the description, indented, between the id header
+    /// and the DIFF section; blank lines in the message stay empty.
+    #[test]
+    fn diff_content_shows_description_section_above_diff() {
+        let dir = tempdir().unwrap();
+        let jj = init_repo(dir.path());
+        std::fs::write(dir.path().join("readme.txt"), "hello\n").unwrap();
+        jj.describe_set("@", "add readme\n\n+ body line").unwrap();
+        let change_id = jj.change_id_of("@").unwrap();
+        let commit_id = jj.commit_id_of("@").unwrap();
+        for content in [
+            diff_content_for_change(&jj, &change_id).unwrap(),
+            diff_content_for_commit(&jj, &commit_id).unwrap(),
+        ] {
+            let section = "DESCRIPTION:\n\n    add readme\n\n    + body line\n\nDIFF:\n";
+            assert!(
+                content.contains(section),
+                "bad DESCRIPTION section:\n{content}"
+            );
+            assert!(
+                content.find("DIFF:").unwrap() < content.find("readme.txt\n").unwrap(),
+                "diff body should follow DIFF:\n{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn diff_content_marks_missing_description() {
+        let dir = tempdir().unwrap();
+        let jj = init_repo(dir.path());
+        let change_id = jj.change_id_of("@").unwrap();
+        let content = diff_content_for_change(&jj, &change_id).unwrap();
+        assert!(
+            content.contains("DESCRIPTION:\n\n    (no description set)\n\nDIFF:\n"),
+            "expected no-description marker:\n{content}"
+        );
+    }
+
+    /// The pinned commit diff written to disk carries the description too.
+    #[test]
+    fn run_diff_commit_writes_description_section() {
+        let dir = tempdir().unwrap();
+        let jj = init_repo(dir.path());
+        jj.describe_set("@", "pinned subject").unwrap();
+        let (uri, _) = run_diff_commit(&jj, dir.path(), "@").unwrap();
+        let content = std::fs::read_to_string(uri.strip_prefix("file://").unwrap()).unwrap();
+        assert!(content.starts_with("COMMIT_ID:"), "{content}");
+        assert!(
+            content.contains("DESCRIPTION:\n\n    pinned subject\n\nDIFF:\n"),
+            "{content}"
+        );
+    }
+
     #[test]
     fn file_blob_uri_virtual_returns_commit_scoped_uri() {
         let dir = tempdir().unwrap();
@@ -3066,6 +3148,19 @@ mod tests {
             content.starts_with("CHANGE_ID:"),
             "expected CHANGE_ID header:\n{content}"
         );
+    }
+
+    /// `R` in a virtual diff buffer must re-fetch that diff, not open status.
+    #[test]
+    fn run_refresh_with_virtual_diff_uri_returns_it() {
+        let dir = tempdir().unwrap();
+        let jj = init_repo(dir.path());
+        for uri in [
+            "badjuju-diff:///change/kkmpptxz",
+            "badjuju-diff:/commit/0123abcd",
+        ] {
+            assert_eq!(run_refresh(&jj, dir.path(), uri).unwrap(), uri);
+        }
     }
 
     #[test]
@@ -3724,6 +3819,46 @@ mod tests {
         });
         let err = resolve_revision_arg(Some(&arg), |_| Some(log.clone())).unwrap_err();
         assert!(matches!(err, CursorResolveError::NoRevisionAtCursor));
+    }
+
+    /// The describe hotkey in a diff buffer ships a cursor arg for the diff's
+    /// URI. Virtual buffers (VS Code, Neovim, Emacs) resolve to the id in the
+    /// URI even when the server holds no synced copy of the document.
+    #[test]
+    fn resolve_revision_arg_cursor_in_virtual_diff_returns_uri_id() {
+        for (uri, id) in [
+            ("badjuju-diff:///change/kkmpptxz", "kkmpptxz"),
+            ("badjuju-diff:/change/kkmpptxz", "kkmpptxz"),
+            ("badjuju-diff:///commit/0123abcd", "0123abcd"),
+            ("badjuju-diff:/commit/0123abcd", "0123abcd"),
+        ] {
+            let arg = serde_json::json!({ "cursor": { "uri": uri, "line": 7 } });
+            assert_eq!(
+                resolve_revision_arg(Some(&arg), no_docs).unwrap(),
+                id,
+                "{uri}"
+            );
+        }
+    }
+
+    /// File-based diff buffers (Helix, Kakoune) resolve from the header, from
+    /// any line — including inside the DESCRIPTION section.
+    #[test]
+    fn resolve_revision_arg_cursor_in_file_diff_returns_header_id() {
+        let content = [
+            "COMMIT_ID: 0123abcd",
+            "",
+            "DESCRIPTION:",
+            "",
+            "    subject",
+            "",
+            "DIFF:",
+        ]
+        .join("\n");
+        let uri = "file:///x/.jj/badjuju/diff-commit-0123abcd.jujutsu";
+        let arg = serde_json::json!({ "cursor": { "uri": uri, "line": 4 } });
+        let r = resolve_revision_arg(Some(&arg), |u| (u == uri).then(|| content.clone()));
+        assert_eq!(r.unwrap(), "0123abcd");
     }
 
     #[test]

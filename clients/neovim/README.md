@@ -230,6 +230,7 @@ Inspired by Magit/Lazygit conventions.
 | Key      | Action                                            |
 | -------- | ------------------------------------------------- |
 | `R`      | Refresh (re-runs `jj diff` for the same revision) |
+| `cw`     | Describe the diff's commit in a split             |
 | `<CR>`   | Visit file at cursor (`vim.lsp.buf.definition()`) |
 | `<C-CR>` / `gri` | Visit the working-tree file at cursor (`vim.lsp.buf.implementation()`) |
 | `q`      | Close window                                      |
@@ -304,7 +305,15 @@ require('badjuju').setup({ keymapProfile = 'vim' })
 | `q`      | Close window                           |
 | `?`      | Show key binding help                  |
 
-#### `diff.jujutsu` and `describe.jujutsu`
+#### `diff.jujutsu`
+
+Same bindings as the default profile (see above), plus:
+
+| Key  | Action                                         |
+| ---- | ---------------------------------------------- |
+| `dd` | Describe the diff's commit in a split          |
+
+#### `describe.jujutsu`
 
 Same bindings as the default profile (see above).
 

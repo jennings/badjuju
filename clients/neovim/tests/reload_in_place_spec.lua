@@ -176,7 +176,7 @@ describe('M.reload_open_badjuju_buffers', function()
   --
   -- A hard-coded list of buffer names below ensures a future shortcut
   -- that lumps the two kinds together fails *every* entry instead of
-  -- staying invisible (per CLAUDE.md "Touching shared client code").
+  -- staying invisible (per AGENTS.md "Touching shared client code").
 
   it('reloads every open status.jujutsu and log.jujutsu', function()
     local root = vim.fn.tempname() .. '-' .. unique('repo')

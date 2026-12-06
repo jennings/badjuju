@@ -180,6 +180,7 @@ Two built-in profiles, plus `"none"` to disable defaults. Set
 
 | Key      | Action |
 | -------- | ------ |
+| `c w`    | Reword (describe) the diffed commit |
 | `R`      | Refresh (re-runs `jj diff`) |
 | `q`      | Close window |
 | `?`      | Show key binding help |

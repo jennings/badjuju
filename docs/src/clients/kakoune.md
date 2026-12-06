@@ -175,6 +175,7 @@ user-mode. The bindings below use the **magit** profile (default).
 
 | Key | Action |
 | --- | ------ |
+| `c w` | Reword (describe) the diffed commit |
 | `R` | Refresh |
 | `<ret>` | Visit file at cursor (`lsp-definition`) |
 | `i` | Visit the working-tree file at cursor (`lsp-implementation`) |

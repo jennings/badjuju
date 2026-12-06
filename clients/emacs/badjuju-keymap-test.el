@@ -52,6 +52,14 @@
   (should (eq (lookup-key badjuju-diff-mode-map (kbd "q"))
               #'bury-buffer)))
 
+(ert-deftest badjuju-keymap-test/diff-c-w-is-describe ()
+  "`c w' in diff buffers rewords the diff's commit, as in status/log."
+  (should (eq (lookup-key badjuju-diff-mode-map (kbd "c w"))
+              #'badjuju-describe))
+  (with-temp-buffer
+    (badjuju-diff-mode)
+    (should (eq (key-binding (kbd "c w")) #'badjuju-describe))))
+
 (ert-deftest badjuju-keymap-test/C-RET-is-find-implementation ()
   "C-RET visits the working-copy file (textDocument/implementation) in the
 status, log, and diff buffers, like Magit's `magit-diff-visit-worktree-file'."
@@ -279,7 +287,7 @@ permanent-local flag should still be t, so no second collapse fires."
 (ert-deftest badjuju-keymap-test/setup-folding-also-gates-squash-buffers ()
   "Squash mode shares the setup-folding hook; the gating must cover it too.
 A future shortcut that lumps status and squash together fails *both*
-entries instead of staying invisible (per CLAUDE.md 'Touching shared
+entries instead of staying invisible (per AGENTS.md 'Touching shared
 client code')."
   (let ((idle-timer-calls 0))
     (cl-letf (((symbol-function 'run-with-idle-timer)

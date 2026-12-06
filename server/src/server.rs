@@ -26,38 +26,6 @@ struct TextDocumentContentRefreshParams {
     uri: String,
 }
 
-/// Parsed `badjuju-diff:` URI variant.
-#[derive(Debug, PartialEq, Eq)]
-enum DiffUriKind<'a> {
-    Change(&'a str),
-    Commit(&'a str),
-}
-
-/// Parse a `badjuju-diff:` URI. Accepts both the canonical three-slash form
-/// (`badjuju-diff:///change/<id>`) and the one-slash form
-/// (`badjuju-diff:/change/<id>`); VS Code's `Uri.toString()` normalizes
-/// empty-authority URIs to the latter, so the client may send either.
-fn parse_diff_uri(uri: &str) -> std::result::Result<DiffUriKind<'_>, String> {
-    let path = uri
-        .strip_prefix("badjuju-diff:///")
-        .or_else(|| uri.strip_prefix("badjuju-diff:/"))
-        .ok_or_else(|| format!("unsupported URI scheme: {uri}"))?;
-
-    if let Some(id) = path.strip_prefix("change/") {
-        if id.is_empty() {
-            return Err("empty change-id in URI".to_string());
-        }
-        Ok(DiffUriKind::Change(id))
-    } else if let Some(id) = path.strip_prefix("commit/") {
-        if id.is_empty() {
-            return Err("empty commit-id in URI".to_string());
-        }
-        Ok(DiffUriKind::Commit(id))
-    } else {
-        Err(format!("unrecognized badjuju-diff path: {path}"))
-    }
-}
-
 /// Parsed `badjuju-file:` URI carrying a (commit-id, repo-relative path) pair.
 #[derive(Debug, PartialEq, Eq)]
 struct FileUriParts<'a> {
@@ -110,7 +78,7 @@ impl tower_lsp::lsp_types::notification::Notification for WorkspaceTextDocumentC
 }
 
 use crate::commands::{self, DiffTarget};
-use crate::cursor::{self, BufferKind};
+use crate::cursor::{self, BufferKind, DiffUriKind, parse_diff_uri};
 use crate::highlighting;
 use crate::jj::{Jj, RebaseInsert, RebaseMode};
 use crate::keymap::{self, KeymapProfile};
@@ -2553,57 +2521,6 @@ mod tests {
     #[test]
     fn commands_list_is_nonempty() {
         assert!(!COMMANDS.is_empty());
-    }
-
-    #[test]
-    fn parse_diff_uri_three_slash_change() {
-        assert_eq!(
-            parse_diff_uri("badjuju-diff:///change/abc123").unwrap(),
-            DiffUriKind::Change("abc123")
-        );
-    }
-
-    #[test]
-    fn parse_diff_uri_one_slash_change() {
-        // VS Code normalizes empty-authority URIs to `scheme:/path`.
-        assert_eq!(
-            parse_diff_uri("badjuju-diff:/change/abc123").unwrap(),
-            DiffUriKind::Change("abc123")
-        );
-    }
-
-    #[test]
-    fn parse_diff_uri_three_slash_commit() {
-        assert_eq!(
-            parse_diff_uri("badjuju-diff:///commit/deadbeef").unwrap(),
-            DiffUriKind::Commit("deadbeef")
-        );
-    }
-
-    #[test]
-    fn parse_diff_uri_one_slash_commit() {
-        assert_eq!(
-            parse_diff_uri("badjuju-diff:/commit/deadbeef").unwrap(),
-            DiffUriKind::Commit("deadbeef")
-        );
-    }
-
-    #[test]
-    fn parse_diff_uri_wrong_scheme_errors() {
-        assert!(parse_diff_uri("file:///foo").is_err());
-        assert!(parse_diff_uri("badjuju-status:///x").is_err());
-    }
-
-    #[test]
-    fn parse_diff_uri_empty_id_errors() {
-        assert!(parse_diff_uri("badjuju-diff:///change/").is_err());
-        assert!(parse_diff_uri("badjuju-diff:///commit/").is_err());
-        assert!(parse_diff_uri("badjuju-diff:/change/").is_err());
-    }
-
-    #[test]
-    fn parse_diff_uri_unknown_path_errors() {
-        assert!(parse_diff_uri("badjuju-diff:///foobar/x").is_err());
     }
 
     #[test]

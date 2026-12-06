@@ -28,6 +28,7 @@
 ;;   g / R   refresh           q   bury
 ;;   ?       help popup
 ;;   RET     visit file at cursor  C-RET  visit working-copy file
+;;   c w     reword (describe) the diff's commit
 ;;
 ;; Squash buffers (#41):
 ;;   s   toggle hunk/file      a   select all     A   select none
@@ -250,6 +251,9 @@ When the server returns RequiresParentSelection, prompt to pick the parent."
   (define-key map (kbd "R")     #'badjuju-refresh)
   (define-key map (kbd "q")     #'bury-buffer)
   (define-key map (kbd "?")     (lambda () (interactive) (badjuju--show-help "diff")))
+  ;; Describe the diff's revision.  Bound as a bare `c w' sequence rather than
+  ;; the commit transient, whose other actions don't apply to a diff.
+  (define-key map (kbd "c w")   #'badjuju-describe)
   ;; Code actions intentionally unbound here — use `M-x eglot-code-actions'.
   ;; xref-find-definitions: available via RET (below) and the global M-. binding.
   ;; `gd' (vim-style) can't coexist with `g' as a non-prefix command.

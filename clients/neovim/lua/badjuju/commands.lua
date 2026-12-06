@@ -3,11 +3,10 @@ local badjuju = require('badjuju')
 local M = {}
 
 local function buffer_uri(bufnr)
-  local name = vim.api.nvim_buf_get_name(bufnr or 0)
-  if name == '' then
+  if vim.api.nvim_buf_get_name(bufnr or 0) == '' then
     return nil
   end
-  return vim.uri_from_fname(name)
+  return vim.uri_from_bufnr(bufnr or 0)
 end
 
 local function is_jujutsu_buffer(bufnr)
@@ -28,7 +27,7 @@ local function new_parent_cursor_arg()
     return nil
   end
   local cursor_line = vim.api.nvim_win_get_cursor(0)[1] - 1
-  return { cursor = { uri = vim.uri_from_fname(name), line = cursor_line } }
+  return { cursor = { uri = vim.uri_from_bufnr(0), line = cursor_line } }
 end
 
 local function cmd(name, opts, fn)
@@ -54,7 +53,7 @@ function M.register_all()
     local arguments
     if name:match('/%.jj/badjuju/status%.jujutsu$') then
       local cursor_line = vim.api.nvim_win_get_cursor(0)[1] - 1
-      arguments = { { cursor = { uri = vim.uri_from_fname(name), line = cursor_line } } }
+      arguments = { { cursor = { uri = vim.uri_from_bufnr(0), line = cursor_line } } }
     else
       if name == '' then
         vim.notify('badjuju: buffer is not visiting a file', vim.log.levels.ERROR)
